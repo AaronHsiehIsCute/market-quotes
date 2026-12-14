@@ -1,0 +1,29 @@
+name: quotes
+
+# Times are UTC; Taipei = UTC+8. GitHub may start scheduled runs late, so the morning has three chances.
+on:
+  schedule:
+    - cron: '10 22 * * 0-4'   # 06:10 Taipei Mon-Fri, after the US close
+    - cron: '40 23 * * 0-4'   # 07:40 Taipei Mon-Fri
+    - cron: '20 0 * * 1-5'    # 08:20 Taipei Mon-Fri
+    - cron: '47 6 * * 1-5'    # 14:47 Taipei Mon-Fri, after the Korea/Japan close
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: quotes
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 fetch_quotes.py
+      - name: Save
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add quotes.json
+          git diff --cached --quiet || { git commit -m "Update quotes"; git push; }
