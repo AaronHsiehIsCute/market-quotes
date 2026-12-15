@@ -1,6 +1,7 @@
 name: quotes
 
 # Times are UTC; Taipei = UTC+8. GitHub may start scheduled runs late, so the morning has three chances.
+# Pushing a change to this file to main (re)registers the schedule; the first schedule did not fire (2026-12-15).
 on:
   schedule:
     - cron: '10 22 * * 0-4'   # 06:10 Taipei Mon-Fri, after the US close
