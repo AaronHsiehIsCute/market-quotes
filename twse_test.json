@@ -1,0 +1,117 @@
+{
+ "run_at_taipei": "2026-12-16 19:10",
+ "date": "20261216",
+ "prev": "20261215",
+ "results": [
+  {
+   "name": "TWSE OpenAPI STOCK_DAY_ALL",
+   "status": 200,
+   "bytes": 323218,
+   "rows": 1400,
+   "sec": 1.7
+  },
+  {
+   "name": "TPEx OpenAPI daily close",
+   "error": "TimeoutError: The read operation timed out",
+   "sec": 88.6
+  },
+  {
+   "name": "TWSE MI_INDEX (official close)",
+   "status": 200,
+   "bytes": 248443,
+   "rows": 56,
+   "stat": "OK",
+   "sec": 1.6
+  },
+  {
+   "name": "TPEx otc (official close)",
+   "error": "TimeoutError: The read operation timed out",
+   "sec": 42.9
+  },
+  {
+   "name": "TWSE mis realtime",
+   "status": 200,
+   "bytes": 1990,
+   "rows": 2,
+   "sec": 0.5
+  },
+  {
+   "name": "TWSE T86 (institutional)",
+   "status": 200,
+   "bytes": 199109,
+   "rows": 1353,
+   "stat": "OK",
+   "sec": 1.2
+  },
+  {
+   "name": "TPEx insti dailyTrade",
+   "status": 200,
+   "bytes": 144624,
+   "rows": 893,
+   "stat": "ok",
+   "sec": 3.1
+  },
+  {
+   "name": "TWSE MI_MARGN (margin, prev day)",
+   "status": 200,
+   "bytes": 130403,
+   "rows": 1321,
+   "stat": "OK",
+   "sec": 1.0
+  },
+  {
+   "name": "TPEx margin balance (prev day)",
+   "status": 200,
+   "bytes": 108040,
+   "rows": 931,
+   "stat": "ok",
+   "sec": 7.1
+  },
+  {
+   "name": "TWSE FMTQIK (index volume)",
+   "status": 200,
+   "bytes": 1533,
+   "rows": 12,
+   "stat": "OK",
+   "sec": 0.6
+  },
+  {
+   "name": "TPEx index inx",
+   "status": 200,
+   "bytes": 917,
+   "rows": 12,
+   "stat": "ok",
+   "sec": 0.2
+  },
+  {
+   "name": "TWSE MI_5MINS",
+   "status": 200,
+   "bytes": 320739,
+   "rows": 3241,
+   "stat": "OK",
+   "sec": 1.3
+  },
+  {
+   "name": "TWSE OpenAPI t187ap11_L",
+   "status": 200,
+   "bytes": 10366731,
+   "rows": 27501,
+   "sec": 2.2
+  },
+  {
+   "name": "doc.twse report dates",
+   "status": 200,
+   "bytes": 136062,
+   "rows": null,
+   "head": "<html><head><title>�q�l��Ƭd�ߧ@�~</title></head><body background='/image/t57sf",
+   "sec": 0.9
+  },
+  {
+   "name": "Yahoo ^TWII",
+   "status": 200,
+   "bytes": 1640,
+   "rows": 11,
+   "sec": 0.1
+  }
+ ]
+}
