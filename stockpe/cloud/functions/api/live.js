@@ -39,7 +39,8 @@ async function aiInputs(today, hhmm){
   }
   return savedInputs(today);
 }
-// 台灣今天 05:30（美股收盤後）以後抓的才算今天的。韓日 14:40 前抓到的是盤中價，不用（沿用前一天，頁面標暫定）。
+// 台灣今天 05:30（美股收盤後）以後抓的才算今天的。盤中 08:00–14:30 每 30 分鐘抓一次（stockpe-timer），
+// 韓日用抓到當時的盤中價（和本機一樣，頁面顯示「盤中 HH:MM」）；14:47 那次是韓日收盤（2026/12/16 起）。
 async function savedInputs(today){
   try {
     const r = await fetch(QUOTES, {cf: {cacheTtl: 300}});
@@ -47,9 +48,7 @@ async function savedInputs(today){
     const q = await r.json(), at = new Date(new Date(q.at).getTime() + 8 * 3600e3);
     const hm = at.getUTCHours() * 100 + at.getUTCMinutes();
     if(ymd(at) !== today || hm < 530) throw new Error('今天的還沒抓到');
-    const bars = {};
-    for(const [sym, lag] of AI_SERIES) bars[sym] = q.series[sym].filter(b => lag || hm >= 1440 || b[0] < today);
-    return pickInputs(bars, today, at.toISOString().slice(11, 16));
+    return pickInputs(q.series, today, at.toISOString().slice(11, 16));
   } catch(e) { aiErr = `${aiErr || ''}；備用行情：${String(e && e.message || e).slice(0, 80)}`; return null; }
 }
 const weekend = d => [0, 6].includes(new Date(Date.UTC(Math.floor(d / 10000), Math.floor(d / 100) % 100 - 1, d % 100)).getUTCDay());

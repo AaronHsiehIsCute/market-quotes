@@ -321,7 +321,7 @@ function indexCard(sel){
     const top = c.items.filter(x => Math.abs(x[1]) >= Math.max(50, Math.abs(c.fair_chg) * 0.1))
       .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 4).map(x => `${x[0]} ${f(x[1])}`).join('、');
     const g = L.gap == null ? '' : `，加權<b class="${L.gap < 0 ? 'down' : 'up'}">${L.gap < 0 ? '低於' : '高於'} ${Math.abs(L.gap * 100).toFixed(1)}%</b>`;
-    const tip = L.live ? '。盤中：美股、油價等用前一晚收盤，韓股、日股用即時價，約每分鐘重算；14:40 後以收盤定案'
+    const tip = L.live ? '。盤中：美股、油價等用前一晚收盤，韓股、日股用即時價（本機約每分鐘、雲端版 08:00–14:30 每 30 分鐘重算，時間是抓價的時間）；14:40 後以收盤定案'
               : L.provisional ? '。暫定：美股用前一晚收盤，韓股、日股還沒收盤先用前一天的值，14:40 後更新' : '';
     const when = L.live ? ` ${L.open ? '盤中' : '即時'} ${L.t}` : L.provisional ? ' 暫定' : '';
     aiNote.innerHTML = `<span title="依國際股市、費半、利率、油價、美元、匯率、恐慌指數推出的大盤合理位置；2018 年後有預測力，更早期無效${tip}">` +
