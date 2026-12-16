@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>回測驗證｜即時本益比系統</title>
+<link rel="stylesheet" href="/common.css">
+<script>try{var t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/echarts/5.5.0/echarts.min.js"></script>
+<style>#curve{height:380px} td.q{min-width:58px}</style>
+</head>
+<body>
+<main>
+  <div class="card">
+    <p class="lead"><b>回測驗證</b>：每月 11 日（月營收公布截止隔天）只用當時已公布的資料選股，看之後的報酬。</p>
+    <p class="note" id="meta">載入中…</p>
+  </div>
+  <div class="tiles" id="tiles"></div>
+  <div class="card"><h3>策略累積淨值（每月換股、等權前 30 檔，起始 = 1）</h3><div id="curve"></div></div>
+  <div class="card tablewrap"><h3>策略比較</h3><table id="tStrat"></table>
+    <p class="note">報酬含現金股利。年化已扣換股成本（每換掉 1 檔約 0.45%：手續費 6 折＋證交稅＋滑價），母體不扣；淨值曲線也是扣成本後。超額＝策略報酬 − 同期可交易母體等權平均（未扣成本）；括號為勝過母體的月份比例。</p></div>
+  <div class="card tablewrap"><h3>樣本外追蹤：規則定案後，每月實際入選清單的表現</h3><table id="tTrack"></table>
+    <p class="note">每次更新都會存下當時的入選清單（data/history），這裡計算從當天收盤持有到今天的報酬（含除權還原，未含現金股利）。這是真正沒看過的資料，比上面的回測更能說明規則是否有效；需要累積數個月才有參考價值。</p></div>
+  <div class="card tablewrap"><h3>單一指標的有效性：依指標分五組，未來 3 個月平均超額報酬（%）</h3><table id="tFac"></table>
+    <p class="note">Q1 是該指標數值最低的 20%，Q5 最高。「好−壞」是理論上較好那組減較差那組；為負代表這個指標在回測期間方向相反。勝率是「好」那組贏過「壞」那組的月份比例。</p></div>
+  <div class="card">
+    <h3>讀這份回測要注意</h3>
+    <ol class="rule">
+      <li>這是<b>樣本內</b>結果：規則是看過這段資料後才定的，實際表現通常會打折。</li>
+      <li>樣本只含目前仍在申報營收的公司，已下市的不在內（存活者偏誤），整體報酬偏樂觀。</li>
+      <li>報酬含現金股利、已扣估計的手續費與交易稅，但不考慮漲跌停買不到與大額交易的衝擊成本。</li>
+      <li>回測期間是多頭且由成長股帶動，「不要求便宜」的對照組表現最好；換到空頭或價值股當道的環境，結論可能不同。</li>
+      <li>「大盤濾網」那條（藍色虛線）和現行規則選股完全相同，只在加權指數跌破年線（240 日均線）時改為半倉、其餘持有現金（不計利息）。它的作用是降低回檔，不是提高報酬；這段期間觸發的是 2022 年空頭與 2025 年 3–5 月。</li>
+      <li>兩條「綜合分數」把各指標標準化後加權相加，不要求每一項都過關。固定權重版照「動能 50%、營收成長 40%、低本益比 10%」；逐月版每個月只用當時以前 3 年的資料決定權重（前 12 個月資料不足，視同持有母體）。兩者都輸給三層規則：加權相加會讓「股價很強但營收已在減速」的股票靠單一項目衝上前段，三層規則則要求每一項都過關。</li>
+      <li>季報公布日以法定期限近似；法人買賣超沒有歷史資料，未納入回測。</li>
+    </ol>
+  </div>
+</main>
+<script src="/common.js"></script>
+<script>
+renderHeader('/backtest');
+let B = null, chart = null;
+const sg = (x, suf = '%') => x == null ? '<span class="mut">–</span>' : `<span class="${x > 0 ? 'up' : x < 0 ? 'down' : ''}">${x > 0 ? '+' : ''}${x}${suf}</span>`;
+function draw(){
+  if(!B) return;
+  const ink = css('--ink'), muted = css('--muted'), line = css('--line'), surface = css('--surface');
+  const dk = isDark();
+  // 定性色依策略固定（已用 dataviz 驗證器檢查明暗兩種底色）；兩條墊底的舊策略用灰色細線當背景參考
+  const P = dk ? {wf: '#9a78d0', fixed: '#b98a2e', cur: '#3d8bd4', ctl: '#2c9a75'}
+               : {wf: '#8a4fbf', fixed: '#b7791f', cur: '#1f5fa8', ctl: '#12805c'};
+  const look = name => name.includes('大盤濾網') ? {color: P.cur, width: 2, type: [7, 4]}
+    : name.includes('現行') ? {color: P.cur, width: 3}
+    : name.startsWith('對照') ? {color: P.ctl, width: 1.8}
+    : name.includes('逐月') ? {color: P.wf, width: 1.8}
+    : name.includes('固定權重') ? {color: P.fixed, width: 1.8, type: [6, 3]}
+    : name.startsWith('只看') ? {color: muted, width: 1.2, type: [2, 3]}
+    : {color: muted, width: 1.2};
+  const s0 = B.strategies[0], X = s0.dates.map(d => dstr(d).slice(0, 7));
+  const series = B.strategies.map(s => { const l = look(s.name); return {type: 'line', name: s.name, symbol: 'none', data: s.curve,
+    lineStyle: {width: l.width, color: l.color, type: l.type || 'solid'}, itemStyle: {color: l.color},
+    endLabel: {show: true, formatter: p => p.value.toFixed(2), color: css('--ink2'), fontSize: 11}}; });
+  series.push({type: 'line', name: '可交易母體（等權）', symbol: 'none', data: s0.bench,
+    lineStyle: {width: 1.5, color: ink, type: 'dashed'}, itemStyle: {color: ink},
+    endLabel: {show: true, formatter: p => p.value.toFixed(2), color: css('--ink2'), fontSize: 11}});
+  chart = chart || echarts.init($('#curve'));
+  chart.setOption({animation: false, textStyle: {fontFamily: 'inherit'},
+    grid: {left: 48, right: 52, top: 82, bottom: 30},
+    legend: {top: 0, left: 0, textStyle: {color: css('--ink2')}, icon: 'roundRect', itemHeight: 3, itemWidth: 18},
+    tooltip: {trigger: 'axis', backgroundColor: surface, borderColor: line, textStyle: {color: ink, fontSize: 12.5},
+      valueFormatter: v => Number(v).toFixed(2)},
+    xAxis: {type: 'category', data: X, boundaryGap: false, axisLine: {lineStyle: {color: line}}, axisTick: {show: false}, axisLabel: {color: muted}},
+    yAxis: {type: 'value', scale: true, axisLabel: {color: muted}, splitLine: {lineStyle: {color: line}}},
+    series}, true);
+}
+(async () => {
+  const r = await fetch('/api/backtest');
+  if(!r.ok){ $('#meta').textContent = '尚未執行回測。請在終端機執行：python stockpe.py backtest'; return; }
+  B = await r.json();
+  $('#meta').textContent = `期間 ${dstr(B.from)} – ${dstr(B.to)}，共 ${B.months} 個月；每月可交易母體（20 日均成交值 ≥ 2,000 萬且可算即時本益比）平均 ${B.universe} 檔。`;
+  const cur = B.strategies.find(s => s.name.includes('現行')), v1 = B.strategies.find(s => s.name.startsWith('第一版')), pe = B.strategies[0];
+  const tile = (k, v, sub) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${sub}</div></div>`;
+  $('#tiles').innerHTML = tile('現行規則年化', cur.cagr + '%', `母體 ${cur.bench_cagr}%｜最大回檔 ${cur.mdd}%`) +
+    tile('3 個月超額', sg(cur.x3), `${cur.win3}% 的月份贏過母體`) +
+    tile('第一版分數年化', v1.cagr + '%', `輸母體 ${(v1.bench_cagr - v1.cagr).toFixed(1)} 個百分點`) +
+    tile('只買本益比低檔', pe.cagr + '%', '歷史低檔本身不是買進理由');
+  $('#tStrat').innerHTML = '<tr><th>策略</th><th>平均檔數</th><th>月換手</th><th>年化（扣成本）</th><th>未扣成本</th><th>最大回檔</th><th>1 月超額</th><th>3 月超額</th><th>6 月超額</th></tr>' +
+    B.strategies.map(s => `<tr><td style="text-align:left">${s.name.includes('現行') ? '<b>' + esc(s.name) + '</b>' : esc(s.name)}</td><td>${s.avg_n}</td><td>${s.turnover ?? '–'}%</td><td><b>${s.cagr}%</b></td><td class="mut">${s.cagr_gross ?? '–'}%</td><td>${s.mdd}%</td>
+      <td>${sg(s.x1)} <span class="mut">(${s.win1}%)</span></td><td>${sg(s.x3)} <span class="mut">(${s.win3}%)</span></td><td>${sg(s.x6)} <span class="mut">(${s.win6}%)</span></td></tr>`).join('') +
+    `<tr><td style="text-align:left">可交易母體（等權）</td><td>${B.universe}</td><td></td><td>${cur.bench_cagr}%</td><td></td><td></td><td></td><td></td><td></td></tr>`;
+  fetch('/api/track').then(r => r.json()).then(T => {
+    const p = x => x == null ? '<span class="mut">–</span>' : sg(+(x * 100).toFixed(1));
+    $('#tTrack').innerHTML = '<tr><th>清單日期</th><th>入選檔數</th><th>入選全部（等權）</th><th>前 30 名</th><th>可交易母體</th><th>超額</th><th>贏過母體的比例</th></tr>' +
+      (T.slice().reverse().map(t => t.pending ? `<tr><td>${dstr(t.asof)}</td><td>${t.n}</td><td colspan="5" class="mut" style="text-align:left">今天才建立，下一個交易日起開始計算</td></tr>` : `<tr><td>${dstr(t.asof)}</td><td>${t.n}</td><td>${p(t.ret_all)}</td><td>${p(t.ret_top30)}</td><td>${p(t.ret_univ)}</td>
+        <td><b>${t.ret_all == null || t.ret_univ == null ? '–' : p(t.ret_all - t.ret_univ)}</b></td><td>${t.win == null ? '–' : (t.win * 100).toFixed(0) + '%'}</td></tr>`).join('')
+       || '<tr><td colspan="7" class="mut">尚無快照，執行一次 update 後開始累積。</td></tr>');
+  });
+  $('#tFac').innerHTML = '<tr><th style="text-align:left">指標</th><th>理論上好的方向</th><th>Q1 最低</th><th>Q2</th><th>Q3</th><th>Q4</th><th>Q5 最高</th><th>好−壞</th><th>勝率</th></tr>' +
+    B.factors.map(f => f.spread3 == null
+      ? `<tr><td style="text-align:left">${esc(f.label)}</td><td>${f.good}</td><td colspan="7" class="mut" style="text-align:left">資料不足</td></tr>`
+      : `<tr><td style="text-align:left">${esc(f.label)}</td><td>${f.good}</td>${f.r3.map(x => `<td class="q">${sg(x, '')}</td>`).join('')}<td><b>${sg(f.spread3, '')}</b></td><td>${f.win3}%</td></tr>`).join('');
+  draw();
+})();
+addEventListener('resize', () => chart && chart.resize());
+onTheme(draw);
+</script>
+</body>
+</html>

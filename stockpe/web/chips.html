@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>法人動向｜即時本益比系統</title>
+<link rel="stylesheet" href="/common.css">
+<script>try{var t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<style>
+#tbl td{white-space:nowrap}
+.filters .seg button{padding:5px 10px}
+#rot .ctl .seg button{padding:4px 10px}
+#rotSvg{width:100%;display:block;user-select:none}
+#rotSvg text{font-size:12px;fill:var(--ink2)}
+#rotSvg .qt{font-size:15px;font-weight:600;letter-spacing:.5px}
+#rotSvg .qs{font-size:11.5px;fill:var(--muted)}
+#rotSvg .ax{font-size:11.5px;fill:var(--muted)}
+#rotSvg .lb{font-size:12.5px;fill:var(--ink);font-weight:500;paint-order:stroke;stroke:var(--surface);stroke-width:3.5px;stroke-linejoin:round;stroke-opacity:.9}
+#rotSvg .pt{cursor:pointer}
+#rotSvg .pt,#rotSvg .tr{transition:opacity .15s}
+#rotSvg.hov .pt:not(.on),#rotSvg.hov .tr:not(.on),#rotSvg.hov .lb:not(.on){opacity:.15}
+#rotSvg .lb{pointer-events:none;transition:opacity .15s}
+#rotSvg .pulse{transform-box:fill-box;transform-origin:center;animation:rpulse 2.2s ease-out infinite}
+@keyframes rpulse{0%{opacity:.8;transform:scale(1)}100%{opacity:0;transform:scale(1.45)}}
+@media (prefers-reduced-motion:reduce){#rotSvg .pulse{animation:none;opacity:0}}
+.rlg{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px;color:var(--ink2);margin:2px 0 4px}
+.rlg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+#rDay{flex:1;min-width:120px}
+.tag.hot{background:color-mix(in srgb,var(--up) 14%,transparent);color:var(--up)}
+#rot{position:relative}
+#rotSvg .wm{font-weight:700;letter-spacing:2px;pointer-events:none}
+#rTip{position:absolute;z-index:5;pointer-events:none;min-width:190px;max-width:260px;padding:9px 12px;border-radius:10px;
+  background:color-mix(in srgb,var(--surface) 94%,transparent);border:1px solid var(--line);
+  box-shadow:0 6px 24px rgba(0,0,0,.28);backdrop-filter:blur(6px);font-size:12.5px;line-height:1.55;color:var(--ink2);
+  opacity:0;transform:translateY(4px);transition:opacity .12s,transform .12s}
+#rTip.show{opacity:1;transform:none}
+#rTip .hd{display:flex;align-items:baseline;gap:6px;margin-bottom:4px}
+#rTip .hd b{color:var(--ink);font-size:14px}
+#rTip .kv{display:flex;justify-content:space-between;gap:14px}
+#rTip .kv span:last-child{font-variant-numeric:tabular-nums;color:var(--ink)}
+#rTip .kv span.up{color:var(--up)} #rTip .kv span.down{color:var(--down)} #rTip .kv span.mut{color:var(--muted)}
+#rTip .tags{margin-top:5px}
+.rlg .grad{display:inline-block;width:34px;height:10px;border-radius:5px;margin-right:4px;vertical-align:-1px;
+  background:linear-gradient(90deg,color-mix(in srgb,var(--up) 42%,color-mix(in srgb,var(--surface) 65%,var(--muted))),var(--up))}
+</style>
+</head>
+<body>
+<main class="wide">
+  <div class="card" id="rot">
+    <div class="ctl">
+      <b style="color:var(--ink)">法人輪動</b>
+      <span class="seg" id="rObj"><button data-v="ind" class="on">產業</button><button data-v="stk">個股</button></span>
+      <span class="seg" id="rWho"><button data-v="total" class="on">外資＋投信</button><button data-v="trust">投信</button><button data-v="foreign">外資</button></span>
+      <span class="seg" id="rScope" style="display:none"><button data-v="top" class="on">成交值前 50</button><button data-v="hot">續買機率高</button><button data-v="pass">入選</button><button data-v="watch">自選</button></span>
+      <span class="mut" id="rInd"></span>
+    </div>
+    <div class="ctl">
+      <span class="seg" id="rCtl">
+        <button id="rRestart" title="從 20 個交易日前重新播放">⟲ 重播</button>
+        <button id="rPrev" title="上一個交易日（鍵盤 ←）">◀</button>
+        <button id="rPlay" title="播放／暫停；暫停後再按會從目前這天接著播">▶ 播放</button>
+        <button id="rNext" title="下一個交易日（鍵盤 →）">▶|</button>
+      </span>
+      <input type="range" id="rDay" min="0" max="19" step="1" value="19">
+      <span id="rDate" class="mut" style="min-width:76px"></span>
+    </div>
+    <div class="rlg"><span><i style="background:var(--up)"></i>買超</span><span><i style="background:var(--down)"></i>賣超</span>
+      <span><i style="border:2px solid var(--up)"></i>空心＝買超在減速</span><span><i style="border:2px solid var(--accent)"></i>外圈＝續買機率高</span><span><i class="grad"></i>顏色越深＝力道越強</span>
+      <span class="mut">泡泡大小＝近 20 日日均成交值；線＝近 5 日軌跡</span></div>
+    <svg id="rotSvg" role="img" aria-label="法人輪動四象限"></svg>
+    <div id="rTip"></div>
+    <p class="note">橫軸：近 20 日買賣超占成交量（產業以成交值加權）；縱軸：近 5 日減近 20 日，往上代表最近買得更多。
+      「續買機率高」＝外資＋投信買超力道在成交值前 600 檔中明顯偏高、最近仍在加速，而且投信同步買超；這類股票之後 20 日多半仍會被續買，但不代表股價會漲。
+      左上「回補中」只是賣超在收斂，不代表接下來會買。點產業看該產業個股，點個股開啟個股總覽。</p>
+  </div>
+  <div class="card filters">
+    <label>期間 <span class="seg" id="sDays"><button data-v="1" class="on">1 日</button><button data-v="5">5 日</button><button data-v="20">20 日</button></span></label>
+    <label>法人 <span class="seg" id="sWho"><button data-v="total" class="on">合計</button><button data-v="foreign">外資</button><button data-v="trust">投信</button><button data-v="dealer">自營商</button></span></label>
+    <label>方向 <span class="seg" id="sDir"><button data-v="buy" class="on">買超</button><button data-v="sell">賣超</button></span></label>
+    <label>依 <span class="seg" id="sBy"><button data-v="lots" class="on">張數</button><button data-v="pct" title="買賣超張數 ÷ 同期成交量，越大代表法人力道相對越強">占成交量</button></span></label>
+    <label>範圍 <span class="seg" id="sScope"><button data-v="all" class="on">全部</button><button data-v="pass">入選</button><button data-v="mom">成長動能</button><button data-v="watch">自選</button></span></label>
+    <label><input type="checkbox" id="fLiq" checked> 排除成交值過低</label>
+    <label>搜尋 <input type="search" id="fQ" placeholder="代號、名稱或產業" size="16" title="輸入後列出所有符合的個股（買超、賣超都列，不受方向、成交值與前 100 名限制）；Esc 清除"></label>
+    <span class="mut" id="count"></span>
+  </div>
+  <div class="card">
+    <div class="tablewrap" id="wrap"><div class="loading" id="loading"><div class="spinner"></div><div>計算法人買賣超中…</div></div>
+      <table id="tbl"><thead></thead><tbody></tbody></table></div>
+    <p class="note">單位：張。占成交量＝期間買賣超合計 ÷ 同期成交量。連續＝到最新一天為止連續買超（＋）或賣超（－）的天數。成交值過低＝近 20 日平均成交值不到 2,000 萬。點任一列開啟該股。</p>
+  </div>
+</main>
+<script src="/common.js"></script>
+<script>
+renderHeader('/chips');
+let days = 1, who = 'total', dir = 'buy', by = 'lots', scope = 'all', data = {}, watch = new Set();
+const NAME = {total: '三大法人合計', foreign: '外資', trust: '投信', dealer: '自營商'};
+const L = v => v == null ? '<span class="mut">–</span>' : `<span class="${v > 0 ? 'up' : v < 0 ? 'down' : ''}">${v > 0 ? '+' : ''}${v.toLocaleString()}</span>`;
+const P = v => v == null ? '<span class="mut">–</span>' : `<span class="${v > 0 ? 'up' : v < 0 ? 'down' : ''}">${v > 0 ? '+' : ''}${(v * 100).toFixed(1)}%</span>`;
+const S = v => !v ? '<span class="mut">–</span>' : `<span class="${v > 0 ? 'up' : 'down'}">${v > 0 ? '連買' : '連賣'} ${Math.abs(v)}</span>`;
+const HOT = '<span class="tag hot" title="法人買超力道偏高且加速、投信同步買超；之後多半仍被續買，不代表股價會漲">續買機率高</span>';
+const ST = r => (r.hot ? HOT + ' ' : '') + (r.status === 'pass' ? `<span class="tag good">入選 #${r.rank}</span>` : r.mrank ? '<span class="tag">成長動能</span>' : '');
+function render(){
+  const D = data[days]; if(!D) return;
+  $('#loading').classList.add('hide');
+  const sign = dir === 'buy' ? 1 : -1;
+  // 依「占成交量」排序時，用所選法人的張數 ÷ 成交量（合計時直接用 pct）
+  const val = r => by === 'lots' ? r[who] : (r.pct == null ? null : (who === 'total' ? r.pct : r.total ? r.pct * r[who] / r.total : 0));
+  // 搜尋時：買超、賣超都列，不受方向、成交值過低與前 100 名限制（範圍篩選仍有效）
+  const q = $('#fQ').value.trim().toLowerCase();
+  const hit = r => !q || r.code.toLowerCase().startsWith(q) || String(r.name).toLowerCase().includes(q) || String(r.industry || '').toLowerCase().includes(q);
+  let rows = D.rows.filter(r => r[who] != null && hit(r) && (q || r[who] * sign > 0) &&
+    (q || !$('#fLiq').checked || (r.value20 != null && r.value20 >= 20)) &&
+    (scope === 'all' || (scope === 'pass' ? r.status === 'pass' : scope === 'mom' ? r.mrank != null : watch.has(r.code))));
+  rows = rows.filter(r => val(r) != null).sort((a, b) => (val(b) - val(a)) * sign).slice(0, q ? 300 : 100);
+  const ds = D.dates, period = `${ds.length > 1 ? dstr(ds[ds.length - 1]) + ' – ' : ''}${dstr(ds[0])}`;
+  $('#count').textContent = q ? `搜尋「${$('#fQ').value.trim()}」：${rows.length} 檔（買超、賣超都列）｜${period}`
+    : `${NAME[who]}${dir === 'buy' ? '買超' : '賣超'}前 ${rows.length} 名｜${period}`;
+  $('#tbl thead').innerHTML = '<tr><th>#</th><th>代號</th><th style="text-align:left">名稱</th><th style="text-align:left">產業</th><th>收盤</th><th>期間漲跌</th>' +
+    '<th>外資</th><th>投信</th><th>自營商</th><th>合計</th><th>占成交量</th><th>外資連續</th><th>投信連續</th><th>自營商連續</th><th style="text-align:left">本系統</th></tr>';
+  $('#tbl tbody').innerHTML = rows.map((r, i) => `<tr class="click" data-c="${r.code}"><td class="mut">${i + 1}</td><td>${r.code}</td>
+    <td style="text-align:left">${esc(r.name)}</td><td class="mut" style="text-align:left">${esc(r.industry)}</td><td>${num(r.price)}</td><td>${P(r.chg)}</td>
+    <td>${L(r.foreign)}</td><td>${L(r.trust)}</td><td>${L(r.dealer)}</td><td><b>${L(r.total)}</b></td><td>${P(r.pct)}</td>
+    <td>${S(r.s_foreign)}</td><td>${S(r.s_trust)}</td><td>${S(r.s_dealer)}</td><td style="text-align:left">${ST(r)}</td></tr>`).join('') ||
+    `<tr><td colspan="15" class="mut" style="text-align:center;padding:28px">${q ? `找不到「${esc($('#fQ').value.trim())}」的法人資料` : '沒有符合條件的個股'}</td></tr>`;
+}
+async function load(){
+  if(!data[days]){
+    $('#loading').classList.remove('hide');
+    const r = await fetch('/api/chipsrank?days=' + days);
+    if(!r.ok){ $('#loading').innerHTML = '<div>尚無法人資料</div>'; return; }
+    data[days] = await r.json();
+  }
+  render();
+}
+const segv = (id, cb) => $(id).addEventListener('click', e => {
+  const b = e.target.closest('button'); if(!b) return;
+  $(id).querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); cb(b.dataset.v);
+});
+segv('#sDays', v => { days = Number(v); load(); });
+segv('#sWho', v => { who = v; render(); });
+segv('#sDir', v => { dir = v; render(); });
+segv('#sBy', v => { by = v; render(); });
+segv('#sScope', v => { scope = v; render(); });
+$('#fLiq').addEventListener('input', render);
+$('#fQ').addEventListener('input', render);
+$('#fQ').addEventListener('keydown', e => { if(e.key === 'Escape'){ e.target.value = ''; render(); } else if(e.key === 'Enter') e.preventDefault(); });
+$('#tbl').addEventListener('click', e => { const tr = e.target.closest('tr[data-c]'); if(tr) openStock(tr.dataset.c); });
+fetch('/api/watch').then(r => r.json()).then(w => { watch = new Set(w.items.map(x => x.code)); render(); rotDraw(); });
+
+// ---- 法人輪動四象限 ----
+let ROT = null, rObj = 'ind', rWho = 'total', rScope = 'top', rInd = null, rDay = 19, rTimer = null;
+const SVGNS = 'http://www.w3.org/2000/svg';
+function sv(tag, attrs, parent){ const e = document.createElementNS(SVGNS, tag); for(const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; }
+function rotItems(){
+  if(rObj === 'ind') return ROT.industries.map(r => ({...r, label: r.name.replace(/(工業|業)$/, ''), key: r.name}));
+  let st = ROT.stocks;
+  if(rInd) st = st.filter(r => r.industry === rInd);
+  else if(rScope === 'top') st = st.slice(0, 50);
+  else if(rScope === 'hot') st = st.filter(r => r.hot);
+  else if(rScope === 'pass') st = st.filter(r => r.status === 'pass');
+  else if(rScope === 'watch') st = st.filter(r => watch.has(r.code));
+  return st.map(r => ({...r, label: r.name, key: r.code}));
+}
+// 色彩小工具：#rrggbb 與白／黑混色（SVG 漸層用）
+function hexMix(h, to, t){
+  const rgb = c => {
+    c = c.trim().replace('#', ''); if(c.length === 3) c = [...c].map(h => h + h).join('');
+    const n = parseInt(c, 16); return [n >> 16 & 255, n >> 8 & 255, n & 255];
+  };
+  const a = rgb(h), b = to === 'w' ? [255, 255, 255] : to === 'k' ? [0, 0, 0] : rgb(to);
+  return '#' + a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, '0')).join('');
+}
+const WHO = {total: '外資＋投信', trust: '投信', foreign: '外資'};
+const sgn = (v, d = 1) => v == null ? '–' : (v > 0 ? '+' : '') + v.toFixed(d);
+// 提示卡：取代瀏覽器預設的 title 小框
+function rotTip(r, f, cx, cy, rr){
+  const tip = $('#rTip'), di = Math.round(f), [x, y] = rotAt(r, f), p = r.p ? r.p[di] : null, mk = ROT.mkt ? ROT.mkt[di] : null;
+  const cls = v => v == null ? '' : v > 0 ? 'up' : v < 0 ? 'down' : '';
+  const mine = r.code && watch.has(r.code);
+  tip.innerHTML = `<div class="hd"><b>${esc(r.name)}</b><span class="mut">${r.code ? r.code + '・' + esc(r.industry || '') : r.n + ' 檔'}</span></div>
+    <div class="kv"><span>${WHO[rWho]}買賣超占成交量</span><span class="${cls(x)}">${sgn(x)}%</span></div>
+    <div class="kv"><span>近 5 日力道變化</span><span>${y >= 0 ? '加速' : '減速'} ${sgn(y)}</span></div>
+    <div class="kv"><span>近 20 日股價${r.code ? '' : '（加權）'}</span><span class="${cls(p)}">${sgn(p)}%</span></div>
+    ${mk != null ? `<div class="kv"><span class="mut">　同期大盤</span><span class="mut">${sgn(mk)}%</span></div>` : ''}
+    <div class="kv"><span>近 20 日日均成交值</span><span>${Math.round(r.val).toLocaleString()} 億</span></div>
+    ${r.hot || r.status === 'pass' || mine ? `<div class="tags">${r.hot ? HOT : ''}${r.status === 'pass' ? `<span class="tag good">入選 #${r.rank}</span>` : ''}${mine ? '<span class="tag">自選</span>' : ''}</div>` : ''}
+    <div class="mut" style="margin-top:4px;font-size:11.5px">${r.code ? '點一下開啟個股' : '點一下看這個產業的個股'}</div>`;
+  const box = $('#rot').getBoundingClientRect(), sb = $('#rotSvg').getBoundingClientRect();
+  const tw = tip.offsetWidth, th = tip.offsetHeight, ox = sb.left - box.left, oy = sb.top - box.top;
+  let lx = ox + cx + rr + 12;
+  if(lx + tw > box.width - 6) lx = ox + cx - rr - 12 - tw;
+  lx = Math.max(6, lx);
+  const ly = Math.max(oy + 4, Math.min(oy + sb.height - th - 4, oy + cy - th / 2));
+  tip.style.left = lx + 'px'; tip.style.top = ly + 'px'; tip.classList.add('show');
+}
+// 取第 f 天（可為小數，播放時在兩天之間內插）的位置
+function rotAt(r, f){
+  const T = r.t[rWho], i = Math.floor(f), j = Math.min(T.length - 1, i + 1), a = f - i, p = T[i], q = T[j];
+  const ok = v => v && v[0] != null;
+  if(!ok(p)) return ok(q) ? q : null;
+  if(!ok(q) || a === 0) return p;
+  return [p[0] + (q[0] - p[0]) * a, p[1] + (q[1] - p[1]) * a];
+}
+// Catmull-Rom 平滑曲線
+function smoothPath(P){
+  let d = `M${P[0][0].toFixed(1)},${P[0][1].toFixed(1)}`;
+  for(let i = 0; i < P.length - 1; i++){
+    const p0 = P[i - 1] || P[i], p1 = P[i], p2 = P[i + 1], p3 = P[i + 2] || p2;
+    d += `C${(p1[0] + (p2[0] - p0[0]) / 6).toFixed(1)},${(p1[1] + (p2[1] - p0[1]) / 6).toFixed(1)} ` +
+         `${(p2[0] - (p3[0] - p1[0]) / 6).toFixed(1)},${(p2[1] - (p3[1] - p1[1]) / 6).toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
+  }
+  return d;
+}
+let rShown = 19, rAnim = null, rMoving = false;
+function rotDraw(f){
+  if(!ROT) return;
+  if(typeof f !== 'number') f = rShown; rShown = f;
+  const svg = $('#rotSvg'), W = svg.clientWidth || 800, H = Math.round(Math.max(340, Math.min(580, W * 0.56)));
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('height', H); svg.innerHTML = ''; svg.classList.remove('hov'); $('#rTip').classList.remove('show');
+  $('#rDate').textContent = dstr(ROT.dates[Math.round(f)]);
+  const all = rotItems(), items = all.filter(r => rotAt(r, f));
+  if(!items.length){ sv('text', {x: W / 2, y: H / 2, 'text-anchor': 'middle', class: 'qs'}, svg).textContent = '沒有符合條件的個股'; return; }
+  // 軸範圍：顯示中各點 20 天全部位置的 90 百分位，對稱於 0，整段播放固定不縮放；超出的點貼在邊上
+  const xs = [], ys = [];
+  all.forEach(r => r.t[rWho].forEach(p => { if(p && p[0] != null){ xs.push(Math.abs(p[0])); ys.push(Math.abs(p[1])); } }));
+  const q = (a, p) => { a = a.slice().sort((x, y) => x - y); return a[Math.min(a.length - 1, Math.floor(a.length * p))] || 1; };
+  const xm = Math.max(1, q(xs, .9) * 1.1), ym = Math.max(1, q(ys, .9) * 1.1);
+  const L = 2, R = 2, T = 2, B = 26, PW = W - L - R, PH = H - T - B;
+  // 資料區內縮一個最大泡泡半徑，貼邊的點不會被切掉
+  const sc = Math.min(1, W / 760), isInd = rObj === 'ind', pad = (isInd ? 30 : 21) * sc + 6;
+  const X = x => L + pad + (Math.max(-xm, Math.min(xm, x)) + xm) / (2 * xm) * (PW - 2 * pad);
+  const Y = y => T + pad + (ym - Math.max(-ym, Math.min(ym, y))) / (2 * ym) * (PH - 2 * pad);
+  const dark = getComputedStyle(document.body).backgroundColor.match(/\d+/g).slice(0, 3).reduce((s, v) => s + +v, 0) < 300;
+  const mut = css('--muted'), line = css('--line'), up = css('--up'), dn = css('--down'), acc = css('--accent');
+  // ---- defs：泡泡立體漸層、陰影、繪圖區圓角 ----
+  const defs = sv('defs', {}, svg);
+  // 力道分 4 級：越弱越往灰色混，越強越飽和
+  // 往「背景與灰色的中間色」混：弱的看起來是褪色，不會變髒
+  const fade = hexMix(css('--surface'), mut, .35), LV = [.58, .38, .17, 0];
+  const lvOf = x => Math.min(3, Math.floor(Math.abs(x) / xm * 4)), tone = (c, x) => hexMix(c, fade, LV[lvOf(x)]);
+  for(const [k, c0] of [['U', up], ['D', dn]]) LV.forEach((m, i) => {
+    const c = hexMix(c0, fade, m), g = sv('radialGradient', {id: 'g' + k + i, cx: '.36', cy: '.3', r: '.78', fx: '.32', fy: '.26'}, defs);
+    sv('stop', {offset: '0', 'stop-color': hexMix(c, 'w', .55), 'stop-opacity': .95}, g);
+    sv('stop', {offset: '.5', 'stop-color': c, 'stop-opacity': .87}, g);
+    sv('stop', {offset: '1', 'stop-color': hexMix(c, 'k', dark ? .35 : .2), 'stop-opacity': .92}, g);
+  });
+  const fl = sv('filter', {id: 'rSh', x: '-50%', y: '-50%', width: '200%', height: '200%'}, defs);
+  sv('feDropShadow', {dx: 0, dy: 2, stdDeviation: 2.5, 'flood-color': '#000', 'flood-opacity': dark ? .45 : .18}, fl);
+  sv('rect', {x: L, y: T, width: PW, height: PH, rx: 10}, sv('clipPath', {id: 'rClip'}, defs));
+  // ---- 背景：四象限淡色底、格線、中軸 ----
+  const bg = sv('g', {'clip-path': 'url(#rClip)'}, svg), x0 = X(0), y0 = Y(0);
+  [[x0, T, W - R - x0, y0 - T, up, .085], [x0, y0, W - R - x0, H - B - y0, up, .035],
+   [L, y0, x0 - L, H - B - y0, dn, .085], [L, T, x0 - L, y0 - T, dn, .035]]
+    .forEach(([x, y, w, h, c, o]) => sv('rect', {x, y, width: Math.max(0, w), height: Math.max(0, h), fill: c, 'fill-opacity': o}, bg));
+  for(const k of [-.5, .5]){
+    sv('line', {x1: X(k * xm), x2: X(k * xm), y1: T, y2: H - B, stroke: line, 'stroke-width': 1}, bg);
+    sv('line', {x1: L, x2: W - R, y1: Y(k * ym), y2: Y(k * ym), stroke: line, 'stroke-width': 1}, bg);
+  }
+  sv('line', {x1: x0, x2: x0, y1: T, y2: H - B, stroke: mut, 'stroke-opacity': .55}, bg);
+  sv('line', {x1: L, x2: W - R, y1: y0, y2: y0, stroke: mut, 'stroke-opacity': .55}, bg);
+  sv('rect', {x: L + .5, y: T + .5, width: PW - 1, height: PH - 1, rx: 10, fill: 'none', stroke: line}, svg);
+  { const dd = String(ROT.dates[Math.round(f)]), fs = Math.round(Math.min(PH * .34, PW * .16));
+    sv('text', {x: L + PW / 2, y: T + PH / 2 + fs * .36, 'text-anchor': 'middle', class: 'wm',
+      style: `font-size:${fs}px;fill:${css('--ink')};fill-opacity:${dark ? .055 : .06}`}, svg).textContent = dd.slice(4, 6) + '/' + dd.slice(6); }
+  const ql = (t, s, c, x, y, a, below) => {
+    sv('text', {x, y, 'text-anchor': a, class: 'qt', style: `fill:${c}`}, svg).textContent = t;
+    sv('text', {x, y: y + (below ? 16 : -18), 'text-anchor': a, class: 'qs'}, svg).textContent = s;
+  };
+  ql('回補中', '賣超在收斂', dn, L + 14, T + 22, 'start', true);
+  ql('加碼中', '買超且加速', up, W - R - 14, T + 22, 'end', true);
+  ql('出脫中', '賣超且加速', dn, L + 14, H - B - 12, 'start', false);
+  ql('降溫中', '買超在減速', up, W - R - 14, H - B - 12, 'end', false);
+  sv('text', {x: (L + W - R) / 2, y: H - 7, 'text-anchor': 'middle', class: 'ax'}, svg).textContent =
+    `← 賣超　近 20 日買賣超占成交量（±${xm.toFixed(1)}%）　買超 →`;
+  // ---- 軌跡：近 5 日平滑曲線，尾端淡出 ----
+  const byVal = items.slice().sort((a, b) => b.val - a.val);
+  const vmax = byVal[0].val;
+  const rad = r => (isInd ? 4 : 3.5) + Math.sqrt(r.val / vmax) * (isInd ? 26 : 17) * sc;
+  const labelSet = new Set(byVal.slice(0, isInd ? 99 : 22).map(r => r.key).concat(items.filter(r => r.hot).map(r => r.key)));
+  const trG = sv('g', {'clip-path': 'url(#rClip)'}, svg), ptG = sv('g', {}, svg), lbG = sv('g', {}, svg);
+  const boxes = [[L, T, L + 110, T + 44], [W - R - 110, T, W - R, T + 44], [L, H - B - 44, L + 110, H - B], [W - R - 110, H - B - 44, W - R, H - B]], trails = {}, op = isInd ? .75 : .38, fi = Math.floor(f);
+  byVal.forEach((r, n) => {
+    const head = rotAt(r, f), c = head[0] >= 0 ? up : dn, P = [];
+    for(let k = Math.max(0, fi - 4); k <= fi; k++){ const p = r.t[rWho][k]; if(p && p[0] != null) P.push([X(p[0]), Y(p[1])]); }
+    if(f > fi) P.push([X(head[0]), Y(head[1])]);
+    if(P.length < 2) return;
+    const gid = 'tg' + n, a = P[0], b = P[P.length - 1];
+    const lg = sv('linearGradient', {id: gid, gradientUnits: 'userSpaceOnUse', x1: a[0], y1: a[1], x2: b[0], y2: b[1]}, defs);
+    sv('stop', {offset: 0, 'stop-color': c, 'stop-opacity': 0}, lg);
+    sv('stop', {offset: 1, 'stop-color': c, 'stop-opacity': op}, lg);
+    trails[r.key] = sv('path', {d: smoothPath(P), class: 'tr', fill: 'none', stroke: `url(#${gid})`,
+      'stroke-width': isInd ? 2.2 : 1.4, 'stroke-linecap': 'round'}, trG);
+  });
+  // ---- 泡泡（大的先畫在下面，小的不會被蓋住）----
+  byVal.forEach(r => {
+    const [x, y] = rotAt(r, f), buy = x >= 0, c = buy ? up : dn, hollow = buy && y < 0, rr = rad(r), cx = X(x), cy = Y(y);
+    const pt = sv('g', {class: 'pt'}, ptG);
+    if(r.hot){
+      if(!rMoving) sv('circle', {cx, cy, r: rr + 4, fill: 'none', stroke: acc, 'stroke-width': 2, class: 'pulse'}, pt);
+      sv('circle', {cx, cy, r: rr + 4, fill: 'none', stroke: acc, 'stroke-width': 1.8}, pt);
+    }
+    const tc = tone(c, x);
+    if(hollow) sv('circle', {cx, cy, r: rr, fill: tc, 'fill-opacity': .1, stroke: tc, 'stroke-width': 2.2}, pt);
+    else sv('circle', {cx, cy, r: rr, fill: `url(#g${buy ? 'U' : 'D'}${lvOf(x)})`, stroke: hexMix(tc, 'w', .35), 'stroke-width': .8,
+      'stroke-opacity': .8, filter: 'url(#rSh)'}, pt);
+    r._xy = [cx, cy, rr]; r._lb = null;
+    const tl = trails[r.key];
+    const hv = on => {
+      svg.classList.toggle('hov', on); pt.classList.toggle('on', on);
+      if(r._lb) r._lb.classList.toggle('on', on);
+      if(tl){ tl.classList.toggle('on', on); tl.setAttribute('stroke-width', on ? (isInd ? 3.5 : 2.8) : (isInd ? 2.2 : 1.4)); }
+      if(on) rotTip(r, f, cx, cy, rr); else $('#rTip').classList.remove('show');
+    };
+    pt.addEventListener('mouseenter', () => hv(true));
+    pt.addEventListener('mouseleave', () => hv(false));
+    pt.addEventListener('click', () => {
+      if(isInd){ rInd = r.name; rObj = 'stk'; setSeg('#rObj', 'stk'); rotUI(); rotDraw(); }
+      else openStock(r.code);
+    });
+  });
+  // ---- 名稱：成交值大的先放，和已放的名稱或泡泡重疊就改放左邊，都撞到就不標（滑鼠移上去仍看得到）----
+  byVal.forEach(r => {
+    if(!labelSet.has(r.key)) return;
+    const [cx, cy, rr] = r._xy, w = [...r.label].length * 13, h = 15;
+    for(const dx of [rr + 4, -rr - 4 - w]){
+      const bx = cx + dx, by = cy - 9;
+      if(bx < L + 4 || bx + w > W - R - 4) continue;
+      if(!boxes.some(b => bx < b[2] && bx + w > b[0] && by < b[3] && by + h > b[1])){
+        boxes.push([bx, by, bx + w, by + h]);
+        r._lb = sv('text', {x: bx, y: cy + 4.5, class: 'lb'}, lbG);
+        r._lb.textContent = r.label;
+        break;
+      }
+    }
+  });
+}
+function setSeg(id, v){ $(id).querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === v)); }
+function rotUI(){
+  $('#rScope').style.display = rObj === 'stk' && !rInd ? '' : 'none';
+  $('#rInd').innerHTML = rObj === 'stk' && rInd ? `產業：${esc(rInd)} <button id="rIndX" title="取消產業篩選">✕</button>` : '';
+  if(rInd) $('#rIndX').onclick = () => { rInd = null; rotUI(); rotDraw(); };
+}
+// 換日動畫：從目前畫面位置平滑移到目標日；播放時用等速，手動切換用緩入緩出
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function rotTween(to, ms, linear){
+  cancelAnimationFrame(rAnim);
+  const from = rShown;
+  if(reduceMotion || Math.abs(to - from) > 4 || from === to){ rMoving = false; rotDraw(to); return; }
+  const t0 = performance.now();
+  rMoving = true;
+  const step = now => {
+    let a = Math.min(1, (now - t0) / ms);
+    const e = linear ? a : a < .5 ? 4 * a * a * a : 1 - Math.pow(-2 * a + 2, 3) / 2;
+    if(a >= 1){ rMoving = false; rotDraw(to); return; }
+    rotDraw(from + (to - from) * e);
+    rAnim = requestAnimationFrame(step);
+  };
+  rAnim = requestAnimationFrame(step);
+}
+function rotStop(){ if(rTimer){ clearInterval(rTimer); rTimer = null; } $('#rPlay').textContent = '▶ 播放'; }
+function rotGo(d, ms, linear){
+  rDay = Math.max(0, Math.min(ROT.dates.length - 1, d)); $('#rDay').value = rDay;
+  rotTween(rDay, ms || 380, linear);
+}
+function rotPlay(fromStart){
+  rotStop();
+  // 在最後一天按播放＝從頭播；否則從目前這天接著播
+  if(fromStart || rDay >= ROT.dates.length - 1){ rDay = 0; $('#rDay').value = 0; cancelAnimationFrame(rAnim); rMoving = false; rotDraw(0); }
+  $('#rPlay').textContent = '❚❚ 暫停';
+  rTimer = setInterval(() => { if(rDay >= ROT.dates.length - 1){ rotStop(); return; } rotGo(rDay + 1, 560, true); }, 580);
+}
+segv('#rObj', v => { rObj = v; rInd = null; rotUI(); rotDraw(); });
+segv('#rWho', v => { rWho = v; rotDraw(); });
+segv('#rScope', v => { rScope = v; rotDraw(); });
+$('#rDay').addEventListener('input', e => { rotStop(); rotGo(+e.target.value); });
+$('#rPlay').addEventListener('click', () => { if(!ROT) return; rTimer ? rotStop() : rotPlay(false); });
+$('#rRestart').addEventListener('click', () => { if(ROT) rotPlay(true); });
+$('#rPrev').addEventListener('click', () => { if(ROT){ rotStop(); rotGo(rDay - 1); } });
+$('#rNext').addEventListener('click', () => { if(ROT){ rotStop(); rotGo(rDay + 1); } });
+document.addEventListener('keydown', e => {
+  if(!ROT || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && document.activeElement.id !== 'rDay') return;
+  if(e.key === 'ArrowLeft'){ e.preventDefault(); rotStop(); rotGo(rDay - 1); }
+  else if(e.key === 'ArrowRight'){ e.preventDefault(); rotStop(); rotGo(rDay + 1); }
+});
+let rRsz, rW = 0; new ResizeObserver(() => { const w = $('#rotSvg').clientWidth; if(w === rW) return; rW = w; clearTimeout(rRsz); rRsz = setTimeout(() => rotDraw(), 80); }).observe($('#rot'));
+onTheme(() => rotDraw());
+fetch('/api/rotation').then(r => r.ok ? r.json() : null).then(d => {
+  if(!d){ $('#rot').style.display = 'none'; return; }
+  ROT = d; $('#rDay').max = d.dates.length - 1; rDay = rShown = d.dates.length - 1; $('#rDay').value = rDay; rotUI(); rotDraw();
+});
+load();
+</script>
+</body>
+</html>

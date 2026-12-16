@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>個股總覽｜即時本益比系統</title>
+<link rel="stylesheet" href="/common.css">
+<script>try{var t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<style>
+#sPx{font-size:18px;font-variant-numeric:tabular-nums} #sPx b{font-size:22px}
+#tiles{margin:14px 0}
+#revchart{height:380px} #mgchart{height:280px}
+#tPeers tr.me td{background:var(--row);font-weight:600}
+#chipchart{height:470px;margin-top:8px} #mgnchart{height:330px}
+.chipsum td,.chipsum th{text-align:right} .chipsum td:first-child,.chipsum th:first-child{text-align:left}
+.chipsum i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.chipdays summary{cursor:pointer;color:var(--ink2);margin-top:6px}
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/echarts/5.5.0/echarts.min.js"></script>
+</head>
+<body>
+<main>
+  <p class="note" id="empty">在右上角輸入股票代號或名稱，或從清單頁點選個股。</p>
+  <section id="viewStock" class="hide">
+    <div class="title"><h2 id="sName"></h2><span id="sPx"></span><span id="sSub" class="mut"></span></div>
+    <div class="card" id="kcard"></div>
+    <div class="card">
+      <div class="ctl">
+        <span>期間</span><span class="seg" id="rangeSeg"><button data-v="1">1年</button><button data-v="3">3年</button><button data-v="5" class="on">5年</button><button data-v="99">全部</button></span>
+        <span id="mqWrap" class="ctl" title="用「月營收 × 每元營收貢獻的 EPS」推估尚未公布季報的月份"><span>未公布季度的淨利率基準</span><span class="seg" id="mqSeg"><button data-v="4" class="on">近 4 季平均（穩健）</button><button data-v="1">最新 1 季（敏感）</button></span></span>
+        <span>河流帶數</span><span class="seg" id="bandSeg"><button data-v="5">5</button><button data-v="8" class="on">8</button><button data-v="12">12</button><button data-v="16">16</button></span>
+      </div>
+      <div id="river"></div>
+      <p class="note" id="riverNote"></p>
+    </div>
+    <div class="tiles" id="tiles"></div>
+    <div class="card">
+      <div class="ctl"><h3 style="margin:0 8px 0 0">三大法人買賣超</h3>
+        <span class="seg" id="chipRange"><button data-v="20">20日</button><button data-v="60" class="on">60日</button><button data-v="120">120日</button><button data-v="250">1年</button></span>
+        <span class="mut" id="chipNote">單位：張</span></div>
+      <div class="tablewrap"><table id="tChipSum" class="chipsum"></table></div>
+      <div id="chipchart"></div>
+      <details class="chipdays"><summary>近 20 個交易日明細</summary><div class="tablewrap"><table id="tChipDays" class="chipsum"></table></div></details>
+    </div>
+    <div class="card"><h3>融資融券</h3><div id="mgnSum" class="kinfo"></div><div id="mgnchart"></div>
+      <p class="note">融資使用率＝融資餘額 ÷ 融資限額，偏高代表散戶槓桿較熱；券資比＝融券餘額 ÷ 融資餘額。</p></div>
+    <div class="card"><h3>本益比走勢：即時（營收推估）與官方（已公布近4季）</h3><div id="pechart"></div></div>
+    <div class="card"><h3>月營收與年增率</h3><div id="revchart"></div>
+      <p class="note">上：每月營收（億元）。下：單月營收年增率（柱）與近 3 月年增率（線）；年增率由負轉正、或近 3 月線持續往上，代表成長在加速。</p></div>
+    <div class="card"><h3>獲利能力（每季）</h3><div id="mgchart"></div>
+      <p class="note">毛利率、營益率、淨利率為單季；ROE 為近 4 季淨利 ÷ 期末股東權益。</p></div>
+    <div class="card tablewrap"><h3 id="peerTitle">同業比較</h3><table id="tPeers"></table>
+      <p class="note">同產業依近 20 日成交值取前 15 檔；底色列為本股。點任一列開啟該股。</p></div>
+    <div class="two">
+      <div class="card tablewrap"><h3>近 12 個月滾動 EPS（逐月）</h3><table id="tMonths"></table><p class="note" id="monthsNote"></p></div>
+      <div class="card tablewrap"><h3>單季 EPS 與三率</h3><table id="tQuarters"></table></div>
+    </div>
+    <div class="two">
+      <div class="card tablewrap"><h3>現金股利（除息日）</h3><table id="tDiv"></table></div>
+    </div>
+  </section>
+</main>
+<script src="/common.js"></script>
+<script src="/kchart.js"></script>
+<script>
+renderHeader('/stock');
+let mq = 4, cur = null, years = 5, bands = 8;
+let river = null, pechart = null;
+// K 線用共用元件（web/kchart.js）
+// 元件或 echarts 沒載到時只讓 K 線這一塊顯示提示，不要讓整頁的其他圖表跟著壞掉
+const kc = typeof KChart !== 'undefined' && typeof echarts !== 'undefined'
+  ? new KChart($('#kcard'), {lead: '<h3 style="margin:0 8px 0 0">K 線</h3>', volUnit: '張'}) : null;
+if(!kc) $('#kcard').innerHTML = '<p class="mut">K 線元件沒有載入成功（可能剛好在伺服器重啟），請重新整理頁面</p>';
+
+function quantile(sorted, p){
+  if(!sorted.length) return null;
+  const i = (sorted.length - 1) * p, lo = Math.floor(i), hi = Math.ceil(i);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (i - lo);
+}
+function mix(stops, t){
+  const hex = h => [1,3,5].map(i => parseInt(h.slice(i, i+2), 16));
+  const x = t * (stops.length - 1), i = Math.min(Math.floor(x), stops.length - 2), f = x - i;
+  const a = hex(stops[i]), b = hex(stops[i+1]);
+  return `rgb(${a.map((v, k) => Math.round(v + (b[k] - v) * f)).join(',')})`;
+}
+const dark = isDark;
+const STOPS = () => dark() ? ['#2f6eae','#5f93c6','#5a5d62','#c47a66','#c9483a'] : ['#2a6fb0','#8db7dd','#e1e3e4','#f1b29c','#cf4a34'];
+
+// ---- 月營收與年增率（上下兩個小圖共用時間軸，不用雙 Y 軸）----
+let revchart = null, mgchart = null;
+// 依畫面上資料的最低、最高值取整齊的上下限（最低值下面留一點，最矮的柱子才看得到）
+function fitAxis({min, max}){
+  const r = max - min || Math.abs(max) || 1, raw = r / 10, p = 10 ** Math.floor(Math.log10(raw)),
+        step = [1, 2, 2.5, 5, 10].map(k => k * p).find(x => x >= raw);
+  return [Math.max(0, Math.floor((min - r * 0.03) / step) * step), Math.ceil(max / step) * step];
+}
+const revLab = v => { const y = v / 1e5; return (y >= 100 ? y.toFixed(0) : y >= 10 ? +y.toFixed(1) : +y.toFixed(2)) + '億'; };
+function renderRev(){
+  const H = cur.rev_hist || []; if(!H.length) return;
+  const up = css('--up'), down = css('--down'), muted = css('--muted'), line = css('--line'), ink = css('--ink'),
+        ink2 = css('--ink2'), surface = css('--surface'), accent = css('--accent');
+  const X = H.map(h => ymstr(h.ym)), n = H.length, start = Math.max(0, 100 - 36 / n * 100);
+  revchart = revchart || echarts.init($('#revchart'));
+  revchart.setOption({animation: false, textStyle: {fontFamily: 'inherit'},
+    axisPointer: {link: [{xAxisIndex: 'all'}]},
+    tooltip: {trigger: 'axis', backgroundColor: surface, borderColor: line, textStyle: {color: ink, fontSize: 12.5},
+      formatter: ps => {
+        const h = H[ps[0].dataIndex], p = x => x == null ? '–' : `${x > 0 ? '+' : ''}${(x * 100).toFixed(1)}%`;
+        return `<b>${ymstr(h.ym)}</b><br>營收 <b>${(h.rev / 1e5).toFixed(2)}</b> 億<br>單月年增 ${p(h.yoy)}<br>近 3 月年增 ${p(h.yoy3)}`;
+      }},
+    grid: [{left: 56, right: 16, top: 10, height: '50%'}, {left: 56, right: 16, top: '64%', bottom: 46}],
+    xAxis: [0, 1].map(g => ({type: 'category', data: X, gridIndex: g, axisLine: {lineStyle: {color: line}}, axisTick: {show: false},
+      axisLabel: {show: g === 1, color: muted, hideOverlap: true}})),
+    // 營收軸跟著畫面上（拖曳／縮放後）這段的最低、最高營收縮放，不從 0 開始，才看得出漲幅
+    yAxis: [{gridIndex: 0, min: v => fitAxis(v)[0], max: v => fitAxis(v)[1],
+             axisLabel: {color: muted, formatter: v => revLab(v), showMinLabel: false, showMaxLabel: false}, splitLine: {lineStyle: {color: line}}},
+            {gridIndex: 1, axisLabel: {color: muted, formatter: v => (v * 100).toFixed(0) + '%'}, splitLine: {lineStyle: {color: line}}}],
+    dataZoom: [{type: 'inside', xAxisIndex: [0, 1], start, end: 100},
+               {type: 'slider', xAxisIndex: [0, 1], start, end: 100, bottom: 6, height: 20, borderColor: line, textStyle: {color: muted},
+                fillerColor: 'rgba(128,128,128,.15)', dataBackground: {lineStyle: {color: muted}, areaStyle: {color: line}}}],
+    series: [
+      {type: 'bar', name: '營收', data: H.map(h => h.rev), barMaxWidth: 14, itemStyle: {color: accent, borderRadius: [3, 3, 0, 0]}},
+      {type: 'bar', name: '單月年增', xAxisIndex: 1, yAxisIndex: 1, barMaxWidth: 10,
+       data: H.map(h => ({value: h.yoy, itemStyle: {color: h.yoy >= 0 ? up : down, opacity: 0.75}}))},
+      {type: 'line', name: '近 3 月年增', xAxisIndex: 1, yAxisIndex: 1, symbol: 'none', data: H.map(h => h.yoy3),
+       lineStyle: {width: 2, color: ink2}, itemStyle: {color: ink2}},
+    ]}, true);
+}
+// ---- 獲利能力：四條線同一個百分比軸（同單位）----
+function renderMargins(){
+  const Q = (cur.quarters || []).filter(q => q.gm != null || q.om != null || q.roe != null); if(!Q.length) return;
+  const muted = css('--muted'), line = css('--line'), ink = css('--ink'), surface = css('--surface');
+  // 已用 dataviz 驗證器檢查的四色（與回測頁同一組）
+  const pal = dark() ? ['#3d8bd4', '#2c9a75', '#b98a2e', '#9a78d0'] : ['#1f5fa8', '#12805c', '#b7791f', '#8a4fbf'];
+  const S = [['gm', '毛利率'], ['om', '營益率'], ['nm', '淨利率'], ['roe', 'ROE（近4季）']];
+  mgchart = mgchart || echarts.init($('#mgchart'));
+  mgchart.setOption({animation: false, textStyle: {fontFamily: 'inherit'},
+    legend: {top: 0, left: 0, textStyle: {color: css('--ink2')}, icon: 'roundRect', itemHeight: 3, itemWidth: 16},
+    tooltip: {trigger: 'axis', backgroundColor: surface, borderColor: line, textStyle: {color: ink, fontSize: 12.5},
+      valueFormatter: v => v == null ? '–' : (v * 100).toFixed(1) + '%'},
+    grid: {left: 52, right: 64, top: 34, bottom: 28},
+    xAxis: {type: 'category', data: Q.map(q => q.q), axisLine: {lineStyle: {color: line}}, axisTick: {show: false}, axisLabel: {color: muted, hideOverlap: true}},
+    yAxis: {type: 'value', axisLabel: {color: muted, formatter: v => (v * 100).toFixed(0) + '%'}, splitLine: {lineStyle: {color: line}}},
+    series: S.map(([k, name], j) => ({type: 'line', name, data: Q.map(q => q[k]), symbol: 'circle', symbolSize: 5, connectNulls: false,
+      lineStyle: {width: k === 'roe' ? 2.4 : 1.8, color: pal[j], type: k === 'roe' ? [6, 3] : 'solid'}, itemStyle: {color: pal[j]},
+      endLabel: {show: true, formatter: p => p.value == null ? '' : (p.value * 100).toFixed(1) + '%', color: css('--ink2'), fontSize: 11}}))}, true);
+}
+// ---- 同業比較 ----
+async function loadPeers(code){
+  const r = await fetch('/api/peers/' + code);
+  if(!r.ok){ $('#tPeers').innerHTML = '<tr><td class="mut">沒有同業資料</td></tr>'; return; }
+  const P = await r.json(), m = P.median;
+  const pc = x => x == null ? '<span class="mut">–</span>' : `<span class="${x > 0 ? 'up' : x < 0 ? 'down' : ''}">${x > 0 ? '+' : ''}${(x * 100).toFixed(1)}%</span>`;
+  const p0 = x => x == null ? '<span class="mut">–</span>' : (x * 100).toFixed(1) + '%';
+  const st = r => r.status === 'pass' ? `<span class="tag good">入選 #${r.rank}</span>` : r.mrank ? '<span class="tag">成長動能</span>' : '<span class="mut">–</span>';
+  $('#peerTitle').textContent = `同業比較：${P.industry}（共 ${P.count} 檔）`;
+  $('#tPeers').innerHTML = '<tr><th style="text-align:left">股票</th><th>收盤</th><th>即時本益比</th><th>5年位階</th><th>近3月營收年增</th><th>營收加速</th><th>毛利率<span class="mut">（近4季）</span></th><th>營益率<span class="mut">（近4季）</span></th><th>ROE</th><th>殖利率</th><th>狀態</th></tr>' +
+    P.rows.map(r => `<tr class="click${r.code === cur.code ? ' me' : ''}" data-c="${r.code}"><td style="text-align:left">${r.code} ${esc(r.name)}</td>
+      <td>${num(r.price)}</td><td>${r.pe_est > 0 ? r.pe_est.toFixed(1) : '<span class="mut">–</span>'}</td><td>${r.pct == null ? '–' : r.pct.toFixed(0) + '%'}</td>
+      <td>${pc(r.yoy3)}</td><td>${pc(r.accel)}</td><td>${p0(r.gm)}</td><td>${p0(r.om)}</td><td>${p0(r.roe)}</td><td>${p0(r.dy)}</td><td>${st(r)}</td></tr>`).join('') +
+    `<tr><td style="text-align:left" class="mut">產業中位數</td><td></td><td class="mut">${m.pe_est == null ? '–' : m.pe_est.toFixed(1)}</td><td class="mut">${m.pct == null ? '–' : m.pct.toFixed(0) + '%'}</td>
+      <td class="mut">${m.yoy3 == null ? '–' : (m.yoy3 * 100).toFixed(1) + '%'}</td><td></td><td class="mut">${p0(m.gm)}</td><td class="mut">${p0(m.om)}</td><td class="mut">${p0(m.roe)}</td><td class="mut">${p0(m.dy)}</td><td></td></tr>`;
+}
+$('#tPeers').addEventListener('click', e => { const tr = e.target.closest('tr[data-c]'); if(tr && tr.dataset.c !== cur.code) location.hash = tr.dataset.c; });
+
+// ---- 三大法人與融資融券 ----
+// 配色：外資藍、投信棕、自營商紫（dataviz 驗證器明暗兩種底色皆通過；刻意避開紅綠，免得和漲跌混淆）
+let chipData = null, chipDays = 60, chipchart = null, mgnchart = null;
+const INST = () => dark() ? {foreign: '#3d8bd4', trust: '#b98a2e', dealer: '#9a78d0'} : {foreign: '#1f5fa8', trust: '#b7791f', dealer: '#8a4fbf'};
+const INAME = {foreign: '外資', trust: '投信', dealer: '自營商', total: '三大法人合計'};
+const lotsFmt = v => v == null ? '<span class="mut">–</span>' : `<span class="${v > 0 ? 'up' : v < 0 ? 'down' : ''}">${v > 0 ? '+' : ''}${v.toLocaleString()}</span>`;
+async function loadChips(code){
+  chipData = null;
+  const r = await fetch('/api/chips/' + code);
+  if(!r.ok){ $('#tChipSum').innerHTML = '<tr><td class="mut">沒有法人資料</td></tr>'; return; }
+  chipData = await r.json();
+  if(cur && chipData.code !== cur.code) return;      // 已經切到別的股票
+  renderChips();
+}
+function renderChips(){
+  const D = chipData; if(!D) return;
+  const n = D.dates.length, s0 = Math.max(0, n - chipDays);
+  const X = D.dates.slice(s0).map(dstr), col = INST(), ink = css('--ink'), ink2 = css('--ink2'), muted = css('--muted'),
+        line = css('--line'), surface = css('--surface');
+  // 摘要表
+  const S = D.summary;
+  const stk = v => v ? `<span class="${v > 0 ? 'up' : 'down'}">連${v > 0 ? '買' : '賣'} ${Math.abs(v)} 日</span>` : '<span class="mut">–</span>';
+  $('#tChipSum').innerHTML = '<tr><th>法人</th><th>最新一日</th><th>近 5 日</th><th>近 20 日</th><th>近 60 日</th><th>連續</th></tr>' +
+    ['foreign', 'trust', 'dealer', 'total'].map(k => `<tr><td>${k === 'total' ? '<b>' + INAME[k] + '</b>' : `<i style="background:${col[k]}"></i>${INAME[k]}`}</td>
+      <td>${lotsFmt(S[k].today)}</td><td>${lotsFmt(S[k].d5)}</td><td>${lotsFmt(S[k].d20)}</td><td>${lotsFmt(S[k].d60)}</td><td>${stk(S[k].streak)}</td></tr>`).join('');
+  const dlNote = !D.dealer_from ? '；自營商資料回補中' : D.dealer_from > D.dates[s0] ? `；自營商自 ${dstr(D.dealer_from)} 起` : '';
+  const gap = D.total.slice(s0).filter(v => v == null).length;
+  $('#chipNote').textContent = `單位：張；資料至 ${dstr(D.dates[n - 1])}${dlNote}` +
+    (gap ? `；期間內有 ${gap} 個交易日沒有法人資料${gap > 2 ? '（回補中）' : ''}` : '');
+  // 圖：收盤價／每日買賣超（三個法人堆疊）／區間累計（三個小圖共用時間軸，不用雙 Y 軸）
+  const keys = ['foreign', 'trust', 'dealer'], cum = {};
+  keys.concat('total').forEach(k => { let a = 0; cum[k] = D[k].slice(s0).map(v => v == null ? null : (a += v)); });
+  chipchart = chipchart || echarts.init($('#chipchart'));
+  chipchart.setOption({animation: false, textStyle: {fontFamily: 'inherit'},
+    legend: {top: 0, left: 0, data: ['外資', '投信', '自營商', '三大法人合計'], textStyle: {color: ink2}, icon: 'roundRect', itemHeight: 8, itemWidth: 14},
+    axisPointer: {link: [{xAxisIndex: 'all'}]},
+    tooltip: {trigger: 'axis', backgroundColor: surface, borderColor: line, textStyle: {color: ink, fontSize: 12.5},
+      formatter: ps => {
+        const i = ps[0].dataIndex, j = s0 + i, f = v => v == null ? '–' : (v > 0 ? '+' : '') + v.toLocaleString();
+        return `<b>${X[i]}</b>　收盤 ${D.close[j]}<br>` + keys.concat('total').map(k =>
+          `${INAME[k]}：<b>${f(D[k][j])}</b> <span style="color:${muted}">（區間累計 ${f(cum[k][i])}）</span>`).join('<br>');
+      }},
+    grid: [{left: 68, right: 16, top: 34, height: '19%'}, {left: 68, right: 16, top: '35%', height: '29%'}, {left: 68, right: 16, top: '72%', bottom: 26}],
+    xAxis: [0, 1, 2].map(g => ({type: 'category', data: X, gridIndex: g, axisLine: {lineStyle: {color: line}}, axisTick: {show: false},
+      axisLabel: {show: g === 2, color: muted, hideOverlap: true}})),
+    yAxis: [{gridIndex: 0, scale: true, name: '收盤', nameTextStyle: {color: muted}, axisLabel: {color: muted}, splitLine: {lineStyle: {color: line}}},
+            {gridIndex: 1, name: '每日（張）', nameTextStyle: {color: muted}, axisLabel: {color: muted}, splitLine: {lineStyle: {color: line}}},
+            {gridIndex: 2, name: '區間累計（張）', nameTextStyle: {color: muted}, axisLabel: {color: muted}, splitLine: {lineStyle: {color: line}}}],
+    series: [
+      {type: 'line', name: '收盤', data: D.close.slice(s0), symbol: 'none', lineStyle: {width: 1.6, color: ink2}, itemStyle: {color: ink2}},
+      ...keys.map(k => ({type: 'bar', name: INAME[k], xAxisIndex: 1, yAxisIndex: 1, stack: 'net', barMaxWidth: 14,
+        data: D[k].slice(s0), itemStyle: {color: col[k]}})),
+      ...keys.map(k => ({type: 'line', name: INAME[k], xAxisIndex: 2, yAxisIndex: 2, data: cum[k], symbol: 'none',
+        lineStyle: {width: 1.6, color: col[k]}, itemStyle: {color: col[k]}})),
+      {type: 'line', name: '三大法人合計', xAxisIndex: 2, yAxisIndex: 2, data: cum.total, symbol: 'none',
+       lineStyle: {width: 2.4, color: ink, type: [6, 3]}, itemStyle: {color: ink}},
+    ]}, true);
+  // 近 20 日明細
+  const rows = [];
+  for(let j = n - 1; j >= Math.max(0, n - 20); j--)
+    rows.push(`<tr><td>${dstr(D.dates[j])}</td><td>${D.close[j]}</td>${keys.concat('total').map(k => `<td>${lotsFmt(D[k][j])}</td>`).join('')}</tr>`);
+  $('#tChipDays').innerHTML = '<tr><th>日期</th><th>收盤</th><th>外資</th><th>投信</th><th>自營商</th><th>合計</th></tr>' + rows.join('');
+  renderMargin();
+}
+function renderMargin(){
+  const D = chipData; if(!D) return;
+  if(!D.has_margin){ $('#mgnSum').textContent = '融資融券資料回補中，完成後重新整理即可看到。'; if(mgnchart) mgnchart.clear(); return; }
+  const n = D.dates.length, s0 = Math.max(0, n - Math.max(chipDays, 120)), X = D.dates.slice(s0).map(dstr);
+  const muted = css('--muted'), line = css('--line'), ink = css('--ink'), surface = css('--surface'), col = INST();
+  const last = k => { for(let j = n - 1; j >= 0; j--) if(D[k][j] != null) return [D[k][j], j]; return [null, -1]; };
+  const [fb, jf] = last('fin_bal'), [sb] = last('short_bal'), [ut] = last('fin_util');
+  const fb20 = jf >= 20 ? D.fin_bal[jf - 20] : null, chg = fb != null && fb20 ? fb / fb20 - 1 : null;
+  $('#mgnSum').innerHTML = `<span>融資餘額 <b>${fb == null ? '–' : fb.toLocaleString()}</b> 張</span>` +
+    `<span>近 20 日 <b class="${chg > 0 ? 'up' : chg < 0 ? 'down' : ''}">${chg == null ? '–' : (chg > 0 ? '+' : '') + (chg * 100).toFixed(1) + '%'}</b></span>` +
+    `<span>融資使用率 <b>${ut == null ? '–' : (ut * 100).toFixed(1) + '%'}</b></span>` +
+    `<span>融券餘額 <b>${sb == null ? '–' : sb.toLocaleString()}</b> 張</span>` +
+    `<span>券資比 <b>${fb ? (sb / fb * 100).toFixed(1) + '%' : '–'}</b></span>`;
+  mgnchart = mgnchart || echarts.init($('#mgnchart'));
+  mgnchart.setOption({animation: false, textStyle: {fontFamily: 'inherit'},
+    axisPointer: {link: [{xAxisIndex: 'all'}]},
+    tooltip: {trigger: 'axis', backgroundColor: surface, borderColor: line, textStyle: {color: ink, fontSize: 12.5},
+      formatter: ps => { const i = ps[0].dataIndex, j = s0 + i, u = D.fin_util[j];
+        return `<b>${X[i]}</b><br>融資餘額 ${D.fin_bal[j] == null ? '–' : D.fin_bal[j].toLocaleString()} 張<br>` +
+          `融券餘額 ${D.short_bal[j] == null ? '–' : D.short_bal[j].toLocaleString()} 張<br>融資使用率 ${u == null ? '–' : (u * 100).toFixed(1) + '%'}`; }},
+    grid: [{left: 68, right: 16, top: 26, height: '30%'}, {left: 68, right: 16, top: '46%', height: '21%'}, {left: 68, right: 16, top: '77%', bottom: 26}],
+    xAxis: [0, 1, 2].map(g => ({type: 'category', data: X, gridIndex: g, axisLine: {lineStyle: {color: line}}, axisTick: {show: false},
+      axisLabel: {show: g === 2, color: muted, hideOverlap: true}})),
+    yAxis: [{gridIndex: 0, scale: true, name: '融資餘額（張）', nameTextStyle: {color: muted}, axisLabel: {color: muted}, splitLine: {lineStyle: {color: line}}},
+            {gridIndex: 1, scale: true, name: '融券餘額（張）', nameTextStyle: {color: muted}, axisLabel: {color: muted}, splitLine: {lineStyle: {color: line}}},
+            {gridIndex: 2, scale: true, name: '融資使用率', nameTextStyle: {color: muted}, axisLabel: {color: muted, formatter: v => (v * 100).toFixed(0) + '%'}, splitLine: {lineStyle: {color: line}}}],
+    series: [
+      {type: 'line', name: '融資餘額', data: D.fin_bal.slice(s0), symbol: 'none', lineStyle: {width: 1.8, color: col.foreign}, itemStyle: {color: col.foreign}},
+      {type: 'line', name: '融券餘額', xAxisIndex: 1, yAxisIndex: 1, data: D.short_bal.slice(s0), symbol: 'none', lineStyle: {width: 1.8, color: col.trust}, itemStyle: {color: col.trust}},
+      {type: 'line', name: '融資使用率', xAxisIndex: 2, yAxisIndex: 2, data: D.fin_util.slice(s0), symbol: 'none', lineStyle: {width: 1.8, color: col.dealer}, itemStyle: {color: col.dealer}},
+    ]}, true);
+}
+seg('#chipRange', v => { chipDays = v; renderChips(); });
+
+async function loadStock(code){
+  const r = await fetch(`/api/stock/${code}?mq=${mq}`);
+  if(!r.ok){ alert('找不到 ' + code); return; }
+  cur = await r.json();
+  $('#viewStock').classList.remove('hide'); $('#empty').classList.add('hide');
+  if(location.hash !== '#' + code) history.replaceState(null, '', '#' + code);
+  document.title = `${cur.name} ${cur.code}｜個股總覽`;
+  renderStock();
+  if(kc) kc.setData({key: cur.code, d: cur.dates, o: cur.open, h: cur.high, l: cur.low, c: cur.close, v: cur.vol, reports: cur.reports});
+  stockLive();
+  loadPeers(code);
+  loadChips(code);
+}
+// 盤中即時價：資料庫還沒有今天時在最後加一天（推估 EPS 等沿用前一天），河流圖、K 線、上方數字一起更新
+const stockLive = livePoll(() => cur ? [cur.code] : [], j => {
+  const q = cur && j.q[cur.code]; if(!q) return;
+  const N = cur.dates.length, own = ['dates', 'close', 'open', 'high', 'low', 'vol'];
+  const extra = Object.keys(cur).filter(k => !own.includes(k) && Array.isArray(cur[k]) && cur[k].length === N).map(k => cur[k]);
+  const R = {d: cur.dates, c: cur.close, o: cur.open, h: cur.high, l: cur.low, v: cur.vol, liveD: cur.liveD};
+  if(!mergeLive(R, q, extra)) return;
+  cur.liveD = R.liveD; cur.liveT = R.liveT;
+  renderStock();
+  if(kc && kc.raw && kc.raw.key === cur.code){ kc.raw.liveD = R.liveD; kc.raw.liveT = R.liveT; kc.refresh(); }
+});
+function renderStock(){
+  if(!cur) return;
+  const N = cur.dates.length;
+  $('#sName').textContent = `${cur.name} (${cur.code})`;
+  if(!N){ $('#sPx').textContent = ''; $('#sSub').textContent = '尚無股價資料'; return; }
+  const cutoff = cur.dates[N-1] - years * 10000;
+  let s = cur.dates.findIndex(d => d >= cutoff); if(s < 0) s = 0;
+  const D = cur.dates.slice(s), C = cur.close.slice(s), E = cur.eps_est.slice(s), R = cur.eps_rep.slice(s);
+  const PE = C.map((c, i) => E[i] > 0 ? c / E[i] : null), PR = C.map((c, i) => R[i] > 0 ? c / R[i] : null);
+  const sorted = PE.filter(x => x != null).sort((a, b) => a - b);
+  const lo = quantile(sorted, 0.05), hi = quantile(sorted, 0.95), med = quantile(sorted, 0.5);
+  const n = D.length - 1, px = C[n], pe = PE[n], st = cur.state || {};
+  const rank = pe != null && sorted.length ? sorted.filter(x => x < pe).length / sorted.length * 100 : null;
+  const lastM = cur.months[cur.months.length - 1] || {};
+  const live = cur.liveD === D[n], prev = n > 0 ? C[n - 1] : null, diff = prev == null ? null : px - prev;
+  $('#sPx').className = diff > 0 ? 'up' : diff < 0 ? 'down' : '';
+  $('#sPx').innerHTML = `<b>${num(px)}</b>` + (diff == null ? '' : ` ${diff > 0 ? '▲' : diff < 0 ? '▼' : ''}${Math.abs(diff).toFixed(2)}（${diff > 0 ? '+' : ''}${(diff / prev * 100).toFixed(2)}%）`);
+  $('#sSub').textContent = `${cur.industry}｜${cur.market === 'sii' ? '上市' : '上櫃'}｜${live ? `${dstr(D[n])} ${LIVE_OPEN ? '盤中' : '今日'} ${cur.liveT}` : dstr(D[n]) + ' 收盤'}`;
+  const tile = (k, v, sub) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${sub || ''}</div></div>`;
+  const acc = cur.accuracy || {};
+  $('#tiles').innerHTML =
+    tile('即時本益比', num(pe, 1), `推估近12月 EPS ${num(st.eps_est)}`) +
+    tile('官方本益比', num(PR[n], 1), `已公布近4季 EPS ${num(st.eps_rep)}`) +
+    tile('歷史百分位', rank == null ? '–' : rank.toFixed(0) + '%', `P5 ${num(lo,1)}｜中位 ${num(med,1)}｜P95 ${num(hi,1)}`) +
+    tile('EPS 上修幅度', st.eps_est != null && st.eps_rep > 0 ? pct(st.eps_est / st.eps_rep - 1) : '–', `最新季報 ${st.last_q || '–'}，推估 ${st.est_m ?? 0} 個月`) +
+    tile(`${lastM.ym ? ymstr(lastM.ym) : ''} 營收年增`, pct(lastM.yoy), `月增 ${lastM.mom == null ? '–' : (lastM.mom*100).toFixed(1) + '%'}`) +
+    tile('推估可信度', acc.err == null ? '–' : acc.err <= 0.1 ? '高' : acc.err <= 0.25 ? '普通' : '低',
+      acc.err == null ? '季報不足，無法評估' : acc.err > 0.25 ? '過去推估常和季報差很多，即時本益比僅供參考' : '依過去 8 季推估與季報的吻合程度') +
+    tile('現金殖利率', cur.dy == null ? '–' : (cur.dy*100).toFixed(2) + '%', '近 12 個月現金股利 ÷ 收盤') +
+    tile('董監質押比', cur.pledge == null ? '–' : `<span class="${cur.pledge >= 0.3 ? 'up' : ''}">${(cur.pledge*100).toFixed(1)}%</span>`,
+      cur.pledge == null ? '無資料' : cur.pledge >= 0.3 ? '偏高：股價下跌時可能有斷頭賣壓' : '董監及關係人質押股數 ÷ 持股');
+
+  const ink = css('--ink'), muted = css('--muted'), line = css('--line'), surface = css('--surface');
+  const X = D.map(dstr);
+  const axis = {
+    xAxis: {type: 'category', data: X, boundaryGap: false, axisLine: {lineStyle: {color: line}}, axisTick: {show: false},
+      axisLabel: {color: muted, formatter: v => v.slice(0, 7), hideOverlap: true}},
+    textStyle: {fontFamily: 'inherit'}, animation: false,
+    dataZoom: [{type: 'inside'}],
+  };
+  const tipBase = {trigger: 'axis', backgroundColor: surface, borderColor: line, textStyle: {color: ink, fontSize: 12.5},
+    axisPointer: {type: 'line', lineStyle: {color: muted}}};
+
+  // ---- 河流圖 ----
+  // 獲利接近 0 的日子本益比會衝到幾百倍、把河道撐爆；畫河流帶時排除本益比超過 100 倍的日子
+  const series = [], RIVER_CAP = 100;
+  const capd = sorted.filter(x => x <= RIVER_CAP), cut = sorted.length - capd.length;
+  const B = capd.length >= Math.max(20, sorted.length * 0.5) ? capd : sorted;
+  const blo = quantile(B, 0.05), bhi = quantile(B, 0.95);
+  let mult = [];
+  if(blo != null && bhi > blo){
+    mult = Array.from({length: bands + 1}, (_, i) => blo + (bhi - blo) * i / bands);
+    const stops = STOPS();
+    series.push({type: 'line', stack: 'b', symbol: 'none', silent: true, lineStyle: {width: 0},
+      data: E.map(e => e > 0 ? e * mult[0] : null),
+      endLabel: {show: true, formatter: mult[0].toFixed(1) + 'x', color: muted, fontSize: 11, backgroundColor: surface, padding: [1, 3], borderRadius: 3}});
+    for(let i = 1; i <= bands; i++){
+      series.push({type: 'line', stack: 'b', symbol: 'none', silent: true,
+        lineStyle: {width: 1, color: surface}, areaStyle: {color: mix(stops, (i - 0.5) / bands), opacity: 0.92},
+        data: E.map(e => e > 0 ? e * (mult[i] - mult[i-1]) : null),
+        endLabel: {show: bands <= 8 || i % 2 === 0, formatter: mult[i].toFixed(1) + 'x', color: muted, fontSize: 11, backgroundColor: surface, padding: [1, 3], borderRadius: 3}});
+    }
+  }
+  series.push({type: 'line', name: '收盤價', symbol: 'none', z: 10, lineStyle: {width: 2, color: ink}, itemStyle: {color: ink}, data: C});
+  const rmarks = reportMarks(D, cur.reports);
+  if(rmarks.size) series.push(reportSeries(rmarks, 0, 1));
+  const lows = C.concat(E.map(e => e > 0 && mult.length ? e * mult[0] : Infinity)).filter(isFinite);
+  river = river || echarts.init($('#river'));
+  river.setOption({...axis, grid: {left: 52, right: 58, top: 16, bottom: 32},
+    yAxis: [{type: 'value', min: Math.floor(Math.min(...lows) * 0.92), axisLabel: {color: muted},
+      splitLine: {lineStyle: {color: line}}}, {type: 'value', min: 0, max: 1, show: false, axisPointer: {show: false}}],
+    tooltip: {...tipBase, formatter: ps => {
+      const i = ps[0].dataIndex, e = E[i];
+      let h = `<b>${X[i]}</b><br>收盤 <b>${C[i]}</b>　即時本益比 <b>${PE[i] == null ? '–' : PE[i].toFixed(1)}</b>` +
+        `<br>推估近12月 EPS ${e == null ? '–' : e.toFixed(2)}　已公布 ${R[i] == null ? '–' : R[i].toFixed(2)}` +
+        (rmarks.has(i) ? `<br><span style="color:${css('--accent')}">■ 財報公布 ${rmarks.get(i)}</span>` : '');
+      if(e > 0 && mult.length){
+        h += '<table style="margin-top:4px;border-collapse:collapse">';
+        for(let k = mult.length - 1; k >= 0; k--){
+          const here = k < mult.length - 1 && C[i] >= e * mult[k] && C[i] < e * mult[k+1];
+          h += `<tr><td style="padding:0 10px 0 0;color:${muted}">${mult[k].toFixed(1)}x</td>` +
+            `<td style="text-align:right;padding:0">${(e * mult[k]).toFixed(1)}${here ? ' ◀ 股價' : ''}</td></tr>`;
+        }
+        h += '</table>';
+      }
+      return h;
+    }},
+    series}, true);
+  $('#riverNote').textContent = mult.length
+    ? `河流帶：所選期間每日即時本益比的 P5（${blo.toFixed(1)} 倍）到 P95（${bhi.toFixed(1)} 倍）等分 ${bands} 帶${B === capd && cut ? `（排除本益比超過 ${RIVER_CAP} 倍的 ${cut} 天：獲利接近 0 時本益比失真）` : ''}；藍色偏便宜、紅色偏貴。黑線為每日收盤價；河道在每次月營收與季報公布日更新。滾輪可縮放。`
+    : '此期間推估 EPS 多為負值或資料不足，無法繪製河流帶。';
+
+  renderRev();
+  renderMargins();
+
+  // ---- 本益比走勢 ----
+  pechart = pechart || echarts.init($('#pechart'));
+  const ml = v => ({yAxis: v});
+  pechart.setOption({...axis, grid: {left: 52, right: 58, top: 30, bottom: 28},
+    legend: {top: 0, right: 0, textStyle: {color: css('--ink2')}, icon: 'roundRect', itemHeight: 3, itemWidth: 18},
+    yAxis: {type: 'value', scale: true, axisLabel: {color: muted}, splitLine: {lineStyle: {color: line}}},
+    tooltip: {...tipBase, valueFormatter: v => v == null ? '–' : Number(v).toFixed(1) + ' 倍'},
+    series: [
+      {type: 'line', name: '即時本益比', symbol: 'none', lineStyle: {width: 2, color: css('--accent')}, itemStyle: {color: css('--accent')}, data: PE.map(v => v == null ? null : +v.toFixed(2)),
+        markLine: lo == null ? undefined : {silent: true, symbol: 'none', lineStyle: {color: muted, type: 'dashed'},
+          label: {color: muted, fontSize: 11, formatter: p => p.name}, data: [{...ml(lo), name: 'P5'}, {...ml(med), name: '中位'}, {...ml(hi), name: 'P95'}]}},
+      {type: 'line', name: '官方本益比', symbol: 'none', lineStyle: {width: 1.5, color: muted}, itemStyle: {color: muted}, data: PR.map(v => v == null ? null : +v.toFixed(2))},
+    ]}, true);
+
+  // ---- 表格 ----
+  $('#tMonths').innerHTML = '<tr><th>月份</th><th>公布日</th><th>營收(億)</th><th>年增</th><th>單月EPS</th><th>來源</th></tr>' +
+    cur.months.slice(-15).reverse().map(m => `<tr style="${m.in_win ? '' : 'opacity:.45'}"><td>${ymstr(m.ym)}</td><td class="mut">${dstr(m.avail)}</td><td>${(m.rev/1e5).toFixed(1)}</td><td>${pct(m.yoy)}</td><td><b>${num(m.eps)}</b></td><td class="mut">${m.eps == null ? '–' : m.est ? '營收推估' : '季報分攤'}</td></tr>`).join('') +
+    `<tr><td colspan="4" style="text-align:left"><b>近 12 個月合計（即時本益比的分母）</b></td><td><b>${num(cur.months.filter(m => m.in_win).reduce((a, m) => a + (m.eps || 0), 0))}</b></td><td></td></tr>`;
+  $('#monthsNote').textContent = '每公布一個月營收，視窗就往前滾一個月：加入最新月份、移出最舊月份（淡色列已移出）。季報已公布的月份＝該季實際 EPS 依營收占比分攤；尚未公布的月份＝月營收 × 近期每元營收 EPS；若該季營收明顯偏離近 4 季平均，會改用近 12 季「EPS 對營收」的迴歸，反映固定成本的營業槓桿。';
+  const mg = x => x == null ? '<span class="mut">–</span>' : (x * 100).toFixed(1) + '%';
+  $('#tQuarters').innerHTML = '<tr><th>季度</th><th>公布日</th><th>單季EPS</th><th>季營收(億)</th><th>毛利率</th><th>營益率</th><th>業外占稅前</th></tr>' +
+    cur.quarters.slice(-13).reverse().map(q => `<tr><td>${q.q}</td><td class="mut">${dstr(q.avail)}</td><td>${num(q.eps)}</td><td>${q.rev == null ? '–' : (q.rev/1e5).toFixed(1)}</td><td>${mg(q.gm)}</td><td>${mg(q.om)}</td><td>${mg(q.nonop)}</td></tr>`).join('');
+  const dv = cur.dividends || [];
+  $('#tDiv').innerHTML = '<tr><th>除息日</th><th>每股現金股利</th></tr>' +
+    (dv.slice().reverse().map(x => `<tr><td>${dstr(x.date)}</td><td>${num(x.amount)}</td></tr>`).join('') || '<tr><td colspan="2" class="mut">近年沒有配發現金股利</td></tr>');
+}
+seg('#mqSeg', v => { mq = v; if(cur) loadStock(cur.code); });
+if(IS_STATIC) $('#mqWrap').classList.add('hide');   // 雲端版只匯出「近 4 季」
+seg('#rangeSeg', v => { years = v; renderStock(); });
+seg('#bandSeg', v => { bands = v; renderStock(); });
+addEventListener('resize', () => { [river, pechart, revchart, mgchart, chipchart, mgnchart].forEach(c => c && c.resize()); });
+onTheme(() => { renderStock(); renderChips(); });
+const fromHash = () => { const m = /^#(\d{4})$/.exec(location.hash); if(m && (!cur || cur.code !== m[1])) loadStock(m[1]); };
+addEventListener('hashchange', fromHash);
+fromHash();
+</script>
+</body>
+</html>

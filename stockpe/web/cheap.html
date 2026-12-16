@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>成長估值篩選｜即時本益比系統</title>
+<link rel="stylesheet" href="/common.css">
+<script>try{var t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/echarts/5.5.0/echarts.min.js"></script>
+<style>
+.star{cursor:pointer;color:var(--ink2);font-size:16px;padding:0 4px}
+.star.on{color:#d4a017}
+.star:hover{color:#d4a017}
+#wForm{display:flex;gap:6px}
+/* 本月新進／掉出：名稱旁的小圓點，滑過顯示說明 */
+.mark{display:inline-block;width:9px;height:9px;border-radius:50%;margin-left:6px;vertical-align:1px;cursor:help}
+.mark.new{background:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent)}
+.mark.out{border:2px solid var(--ink2);width:5px;height:5px}
+.lv small{font-size:11.5px;margin-left:3px}
+/* 入選名次分段的標題列 */
+tr.grp td{text-align:left;padding:14px 8px 6px;border-bottom:2px solid var(--line);background:transparent}
+tr.grp b{font-size:15px;margin-right:8px}
+tr.grp.t1 b{color:var(--accent)}
+tr.grp.t3 td{opacity:.85}
+td.wnote{min-width:260px;max-width:380px}td.wnote .tag{white-space:normal}td.wsig{min-width:215px}
+</style>
+</head>
+<body>
+<main class="wide">
+  <div class="card" id="idxCard"></div>
+  <div class="card">
+    <p class="lead"><b>成長估值篩選</b>：本益比不貴，而且營收正在加速、股價沒有在崩跌。三層都通過才入選。</p>
+    <ol class="rule">
+      <li><b>排除</b>：金融業、推估 EPS 為負、成交值過低、季報落後、獲利率遠高於 5 年常態（循環高點）、獲利過半來自業外。</li>
+      <li><b>估值</b>：即時本益比不高於自身近 5 年中位數。</li>
+      <li><b>確認</b>：近 3 月營收年增率高於近 12 月（加速），且股價距 52 週高點不超過 25%。</li>
+    </ol>
+  </div>
+  <div class="card filters">
+    <span class="seg" id="stSeg">
+      <button data-v="pass" class="on">入選</button><button data-v="mom" title="營收加速、股價強勢，但不要求本益比便宜">成長動能</button><button data-v="fail">未入選</button><button data-v="watch">自選估值篩選</button>
+    </span>
+    <label>折價幅度
+      <span class="seg" id="dSeg"><button data-v="0" class="on">不限</button><button data-v="0.2">20% 以上</button><button data-v="0.35">35% 以上</button></span>
+    </label>
+    <label><input type="checkbox" id="fHigh"> 只看營收創高</label>
+    <label><input type="checkbox" id="fNoWarn"> 隱藏有提醒的</label>
+    <label>產業 <select id="fInd"><option value="">全部</option></select></label>
+    <span class="mut" id="count"></span>
+  </div>
+  <div class="card filters hide" id="watchBar">
+    <form id="wForm"><input id="wIn" placeholder="代號或名稱，例如 2330" size="20"> <button>加入自選</button></form>
+    <span class="mut" id="wMsg">自選股不論是否入選都會列出，並標示卡在哪一層。任何清單中點 ☆ 也能加入。</span>
+  </div>
+  <div class="card">
+    <div class="legend">
+      <span><b>折價幅度</b>＝目前即時本益比比「自己近 5 年的中位數本益比」低多少。</span>
+      <span><i class="tier t3"></i>深度折價（35% 以上）</span>
+      <span><i class="tier t2"></i>明顯折價（20–35%）</span>
+      <span><i class="tier t1"></i>小幅折價（20% 以內）</span>
+      <span><b>5 年位階</b>：0% ＝ 近 5 年最便宜，100% ＝ 最貴。</span>
+    </div>
+    <div class="tablewrap" id="wrap"><div class="loading" id="loading"><div class="spinner"></div><div>載入篩選結果中…</div></div>
+      <table id="tbl"><thead></thead><tbody></tbody></table></div>
+  </div>
+  <p class="note">即時本益比：收盤 ÷ 推估近 12 月 EPS。常態本益比：用近 5 年平均獲利率重算，明顯高於即時本益比代表目前獲利率偏高。營益率變化：最新一季營益率 − 去年同季（百分點）。法人 20 日：外資＋投信近 20 個交易日買賣超 ÷ 同期成交量。提醒欄出現「推估誤差大」代表這檔過去的推估常和季報差很多，即時本益比僅供參考。回測中，折價越深並沒有帶來更高的後續報酬，歷史極低檔反而偏弱，所以深度折價的個股請特別留意「提醒」欄。點任一列會在新分頁開啟該股的個股總覽。</p>
+  <p class="note" id="bt">這些規則怎麼來的：<a href="/backtest">回測驗證 →</a></p>
+</main>
+<script src="/common.js"></script>
+<script src="/kchart.js"></script>
+<script>
+renderHeader('/cheap');
+indexCard('#idxCard');
+let data = null, st = 'pass', minDisc = 0, sortKey = 'rank', sortDir = 1;
+let watch = [], editable = false;
+let LIVE = {}, shown = [], liveTick = null;
+// 盤中即時價：資料庫還沒有今天的資料時才用；即時本益比、折價幅度跟著價格換算（推估 EPS 盤中不變），入選狀態不變
+const lq = r => { const q = LIVE[r.code]; return q && data && q.d > data.asof ? q : null; };
+const COLS = [
+  ['_star','☆','自選：點星號加入或移除'],['rank','#',''],['code','代號',''],['name','名稱',''],
+  ['streak','連續入選','已經連續幾個交易日都在入選清單上；滑過看從哪一天開始'],['industry','產業',''],['price','收盤','盤中顯示即時價與今日漲跌'],
+  ['discount','折價幅度','即時本益比相對自身近 5 年中位數本益比，負越多越便宜'],
+  ['pe_est','即時本益比 / 5年中位','目前的即時本益比，以及自己近 5 年的中位數'],
+  ['pct','5年位階','目前本益比在自己近 5 年每日本益比中的位置：0% 最便宜，100% 最貴'],
+  ['pe_norm','常態本益比','用近 5 年平均獲利率重算的本益比'],
+  ['om_chg','營益率變化','最新一季 − 去年同季（百分點）'],['chip','法人20日','外資＋投信買賣超占成交量'],
+  ['dy','殖利率','近 12 個月現金股利 ÷ 收盤'],
+  ['_note','提醒／未通過原因',''],['_sig','加分訊號','']];
+const pp = x => x == null ? '<span class="mut">–</span>' : `<span class="${x > 0 ? 'up' : x < 0 ? 'down' : ''}">${x > 0 ? '+' : ''}${(x*100).toFixed(1)}</span>`;
+const tags = (a, cls) => a.map(t => `<span class="tag ${cls}">${esc(t)}</span>`).join('');
+function tier(d){
+  if(d == null) return '<span class="mut">–</span>';
+  if(d > 0) return `<span class="mut">高於中位 ${(d*100).toFixed(0)}%</span>`;
+  const t = d <= -0.35 ? 3 : d <= -0.2 ? 2 : 1;
+  return `<span class="disc"><i class="tier t${t}"></i><b>${(-d*100).toFixed(0)}%</b></span>`;
+}
+const isNew = r => r.status === 'pass' && r.prev_status && r.prev_status !== 'pass';
+const isOut = r => r.prev_status === 'pass' && r.status !== 'pass';
+const moved = r => isNew(r) ? '<i class="mark new" title="本月新進"></i>' : isOut(r) && st === 'watch' ? '<i class="mark out" title="本月掉出"></i>' : '';
+const why = r => r.gates.concat(r.miss, r.status === 'not_cheap' ? ['本益比高於自身 5 年中位數'] : []);
+function render(){
+  if(!data) return;
+  $('#loading').classList.add('hide');
+  const ind = $('#fInd').value, noWarn = $('#fNoWarn').checked, high = $('#fHigh').checked;
+  const wset = new Map(watch.map((x, i) => [x.code, i]));
+  const inMode = r => st === 'watch' ? wset.has(r.code) : st === 'mom' ? r.mrank != null
+    : (r.status === 'pass') === (st === 'pass');
+  let out = data.rows.filter(r => inMode(r) && (!ind || r.industry === ind) &&
+    (!noWarn || !r.warnings.length) && (!high || r.high3 === 1) &&
+    (!minDisc || (r.discount != null && r.discount <= -minDisc)));
+  out.forEach(r => r._w = wset.get(r.code));
+  sortRows(out, sortKey, sortDir);
+  const n = s => data.rows.filter(r => r.status === s).length;
+  // 自選但沒有計算結果的（上市未滿一年、停止交易等）
+  const have = new Set(data.rows.map(r => r.code));
+  const missing = st === 'watch' ? watch.filter(x => !have.has(x.code)) : [];
+  if(st === 'watch'){
+    const wp = data.rows.filter(r => wset.has(r.code) && r.status === 'pass').length;
+    $('#count').textContent = `自選 ${watch.length} 檔，其中入選 ${wp} 檔｜顯示 ${out.length} 檔｜資料日 ${dstr(data.asof)}`;
+  } else if(st === 'mom')
+    $('#count').textContent = `成長動能 ${out.length} 檔：營收加速、股價強勢，但不要求本益比便宜｜資料日 ${dstr(data.asof)}`;
+  else
+    $('#count').textContent = `顯示 ${out.length} 檔｜入選 ${n('pass')} 檔、未入選 ${data.rows.length - n('pass')} 檔｜資料日 ${dstr(data.asof)}`;
+  const rk = st === 'mom' ? 'mrank' : 'rank', anyLive = out.some(lq);
+  shown = out.slice(0, 120).map(r => r.code);
+  $('#tbl thead').innerHTML = '<tr>' + COLS.map(([k, t, tip]) => { k = k === 'rank' ? rk : k;
+    return `<th data-k="${k}" title="${esc(tip)}" class="${k[0] === '_' ? 'l' : ''}">${k === 'rank' && st === 'watch' ? '狀態' : k === 'price' && anyLive ? '現價' : t}${k === sortKey ? (sortDir > 0 ? ' ▲' : ' ▼') : ''}</th>`; }).join('') + '</tr>';
+  // 入選清單依名次排列時，分成首選／次選／其餘入選三段
+  const grouped = st === 'pass' && sortKey === 'rank' && sortDir > 0;
+  const TIER = {1: ['首選', '第 1–10 名'], 2: ['次選', '第 11–30 名'], 3: ['其餘入選', '第 31 名以後']};
+  let lastTier = null;
+  const grp = r => {
+    if(!grouped || r.tier === lastTier) return '';
+    lastTier = r.tier;
+    return `<tr class="grp t${r.tier}"><td colspan="16"><b>${TIER[r.tier][0]}</b><span class="mut">${TIER[r.tier][1]}</span></td></tr>`;
+  };
+  const star = c => wset.has(c) ? `<span class="star on" data-s="${c}" title="${editable ? '移出自選' : '自選股'}">★</span>`
+    : editable ? `<span class="star" data-s="${c}" title="加入自選">☆</span>` : '';
+  const head = r => st !== 'watch' ? `<td class="mut" style="text-align:right">${r[rk] ?? ''}</td>`
+    : `<td style="text-align:left">${r.status === 'pass' ? `<span class="tag good">入選 #${r.rank}</span>` : '<span class="tag">未入選</span>'}</td>`;
+  const streak = r => r.streak == null ? '<span class="mut">–</span>'
+    : `<span title="${r.since ? '自 ' + dstr(r.since) + ' 起' : ''}">${r.streak} 天</span>`;
+  const price = (r, q) => !q ? num(r.price) : `<span class="lv">${num(q.c)}${q.y ? (ch => `<small class="${ch > 0 ? 'up' : ch < 0 ? 'down' : 'mut'}">${ch > 0 ? '+' : ''}${(ch * 100).toFixed(1)}%</small>`)(q.c / q.y - 1) : ''}</span>`;
+  $('#tbl tbody').innerHTML = out.slice(0, 500).map(r => { const q = lq(r), k = q && r.price ? q.c / r.price : 1;
+    const pe = r.pe_est == null ? null : r.pe_est * k, disc = r.discount == null || !r.pe_med ? r.discount : pe / r.pe_med - 1;
+    return `${grp(r)}<tr class="click" data-c="${r.code}">
+    <td>${star(r.code)}</td>${head(r)}<td>${r.code}</td><td>${esc(r.name)}${moved(r)}</td><td>${streak(r)}</td><td class="mut" style="text-align:left">${esc(r.industry)}</td>
+    <td>${price(r, q)}</td><td>${tier(disc)}</td>
+    <td><b>${num(pe,1)}</b> <span class="mut">/ ${r.pe_med == null ? '–' : r.pe_med.toFixed(1)}</span></td>
+    <td>${r.pct == null ? '<span class="mut">–</span>' : `<span class="pbar"><i style="width:${Math.max(r.pct, 3)}%"></i></span>${r.pct.toFixed(0)}%`}</td>
+    <td>${num(r.pe_norm,1)}</td>
+    <td>${pp(r.om_chg)}</td><td>${pp(r.chip)}</td>
+    <td>${r.dy == null ? '<span class="mut">–</span>' : (r.dy*100).toFixed(1) + '%'}</td>
+    <td class="wrap wnote">${tags(why(r), 'warn')}${tags(r.warnings, '')}</td>
+    <td class="wrap wsig">${tags(r.signals, 'good')}</td></tr>`; }).join('') +
+    missing.map(x => `<tr class="click" data-c="${x.code}"><td>${star(x.code)}</td><td></td><td>${x.code}</td><td>${esc(x.name)}</td>
+      <td colspan="12" class="mut" style="text-align:left">資料不足，無法計算（上市未滿一年、近期沒有成交或缺少季報）</td></tr>`).join('') ||
+    `<tr><td colspan="16" class="mut" style="text-align:center;padding:28px">${st === 'watch' && !watch.length
+      ? (editable ? '還沒有自選股。在上方輸入代號，或在入選／未入選清單中點 ☆ 加入。' : '目前沒有自選股。') : '沒有符合條件的個股'}</td></tr>`;
+}
+async function setWatch(action, code){
+  const r = await fetch('/api/watch', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({action, code})});
+  const j = await r.json();
+  if(!r.ok){ $('#wMsg').textContent = j.error || '操作失敗'; return null; }
+  watch = j.items; render();
+  return j.code;
+}
+$('#wForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const v = $('#wIn').value.trim(); if(!v) return;
+  let code = v;
+  if(!/^\d{4}$/.test(v)){   // 名稱：先用搜尋找代號
+    const hits = await (await fetch('/api/search?q=' + encodeURIComponent(v))).json();
+    if(!hits.length){ $('#wMsg').textContent = `找不到「${v}」`; return; }
+    code = hits[0].code;
+  }
+  const c = await setWatch('add', code);
+  if(c){ const x = watch.find(w => w.code === c); $('#wMsg').textContent = `已加入 ${c} ${x ? x.name : ''}`; $('#wIn').value = ''; }
+});
+$('#tbl').addEventListener('click', e => {
+  const s = e.target.closest('.star[data-s]');
+  if(s){ if(editable) setWatch(watch.some(x => x.code === s.dataset.s) ? 'remove' : 'add', s.dataset.s); return; }
+  const th = e.target.closest('th'), tr = e.target.closest('tr[data-c]');
+  if(th){ const k = th.dataset.k; if(k[0] === '_') return; if(k === sortKey) sortDir = -sortDir; else { sortKey = k; sortDir = ['rank','code','name','industry','pct','pe_est','pe_norm','discount','est_err','mrank','streak'].includes(k) ? 1 : -1; } render(); }
+  else if(tr) openStock(tr.dataset.c);
+});
+$('#stSeg').addEventListener('click', e => {
+  const b = e.target.closest('button'); if(!b) return;
+  $('#stSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+  st = b.dataset.v; sortKey = {pass: 'rank', mom: 'mrank', fail: 'discount', watch: '_w'}[st]; sortDir = 1;
+  $('#watchBar').classList.toggle('hide', !(st === 'watch' && editable));
+  try { sessionStorage.setItem('cheapMode', st); } catch(e) {}
+  render();
+});
+seg('#dSeg', v => { minDisc = v; render(); });
+['#fInd','#fNoWarn','#fHigh'].forEach(id => $(id).addEventListener('input', render));
+
+function setData(d){
+  data = d;
+  const inds = [...new Set(d.rows.map(r => r.industry))].sort(), keep = $('#fInd').value;
+  $('#fInd').innerHTML = '<option value="">全部</option>' + inds.map(i => `<option>${esc(i)}</option>`).join('');
+  $('#fInd').value = keep;
+  render();
+  if(!liveTick) liveTick = livePoll(() => shown, j => { LIVE = j.q || {}; if(Object.keys(LIVE).length) render(); });
+}
+(async () => {
+  fetch('/api/watch').then(r => r.json()).then(w => {
+    watch = w.items; editable = w.editable;
+    let m = null; try { m = sessionStorage.getItem('cheapMode'); } catch(e) {}
+    if(m && m !== 'pass') $(`#stSeg button[data-v="${m}"]`).click(); else render();
+  });
+  fetch('/api/backtest').then(r => r.ok ? r.json() : null).then(b => {
+    if(!b) return;
+    const s = b.strategies.find(x => x.name.includes('現行'));
+    if(s) $('#bt').innerHTML = `這些規則怎麼來的：${String(b.from).slice(0,4)}–${String(b.to).slice(0,4)} 回測（每月等權前 30 檔）年化 ${s.cagr}%，同期可交易母體 ${s.bench_cagr}%，最大回檔 ${s.mdd}%。這是事後挑選規則的樣本內結果，未含交易成本，不代表未來報酬。<a href="/backtest">回測驗證 →</a>`;
+  });
+  // 先用這個分頁上次載入的結果立即顯示，再向伺服器確認有沒有更新
+  try { const c = sessionStorage.getItem('cheap'); if(c) setData(JSON.parse(c)); } catch(e) {}
+  const txt = await (await fetch('/api/cheap')).text();
+  const d = JSON.parse(txt);
+  if(!data || data.asof !== d.asof || data.rows.length !== d.rows.length) setData(d);
+  try { sessionStorage.setItem('cheap', txt); } catch(e) {}
+})();
+</script>
+</body>
+</html>

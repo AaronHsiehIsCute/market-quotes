@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>本益比篩選｜即時本益比系統</title>
+<link rel="stylesheet" href="/common.css">
+<script>try{var t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/echarts/5.5.0/echarts.min.js"></script>
+</head>
+<body>
+<main>
+  <div class="card" id="idxCard"></div>
+  <div class="card ctl" style="margin-bottom:14px">
+    <span>未公布季度的淨利率基準</span>
+    <span class="seg" id="mqSeg"><button data-v="4" class="on">近 4 季平均（穩健）</button><button data-v="1">最新 1 季（敏感）</button></span>
+    <span class="mut">用「月營收 × 每元營收貢獻的 EPS」推估尚未公布季報的月份</span>
+  </div>
+    <div class="card filters">
+      <label>本益比歷史百分位 ≤ <input type="number" id="fPct" value="30" min="0" max="100">%</label>
+      <label>20日均成交值 ≥ <input type="number" id="fVal" value="20" min="0"> 百萬</label>
+      <label><input type="checkbox" id="fGrow" checked> 近3月營收年增 &gt; 0</label>
+      <label><input type="checkbox" id="fRev" checked> 推估EPS ≥ 已公布EPS</label>
+      <label>產業 <select id="fInd"><option value="">全部</option></select></label>
+      <span class="mut" id="count"></span>
+    </div>
+    <div class="card tablewrap"><div class="loading" id="loading"><div class="spinner"></div><div>載入篩選結果中…</div></div><table id="tbl"><thead></thead><tbody></tbody></table></div>
+    <p class="note">百分位：目前即時本益比在近 5 年每日即時本益比中的位置（越低越便宜）。相對中位：即時本益比 ÷ 5 年中位數 − 1。EPS上修：推估近12月EPS ÷ 已公布近4季EPS − 1。分數 = 60×(1−百分位) + 20×折價幅度 + 20×近3月營收年增（後兩項各以 50% 封頂）。</p>
+</main>
+<script src="/common.js"></script>
+<script src="/kchart.js"></script>
+<script>
+renderHeader('/screen');
+indexCard('#idxCard');
+let rows = [], mq = 4, sortKey = 'score', sortDir = -1;
+const COLS = [
+  ['code','代號'],['name','名稱'],['industry','產業'],['price','收盤'],['pe_est','即時PE'],['pe_rep','官方PE'],
+  ['pct','歷史百分位'],['pe_med','中位PE'],['discount','相對中位'],['eps_est','推估EPS'],['revision','EPS上修'],
+  ['yoy','月營收YoY'],['yoy3','近3月YoY'],['value20','均值(百萬)'],['score','分數']];
+async function loadScreen(){
+  $('#count').textContent = ''; $('#loading').classList.remove('hide');
+  rows = await (await fetch('/api/screen?mq=' + mq)).json();
+  const inds = [...new Set(rows.map(r => r.industry))].sort();
+  const sel = $('#fInd'), keep = sel.value;
+  sel.innerHTML = '<option value="">全部</option>' + inds.map(i => `<option>${esc(i)}</option>`).join('');
+  sel.value = keep;
+  $('#loading').classList.add('hide');
+  renderTable();
+}
+function renderTable(){
+  const maxPct = $('#fPct').value === '' ? null : Number($('#fPct').value);
+  const minVal = Number($('#fVal').value || 0), ind = $('#fInd').value;
+  let out = rows.filter(r =>
+    (maxPct == null || (r.pct != null && r.pct <= maxPct)) && (r.value20 || 0) >= minVal &&
+    (!$('#fGrow').checked || r.yoy3 > 0) && (!$('#fRev').checked || (r.revision != null && r.revision >= 0)) &&
+    (!ind || r.industry === ind));
+  sortRows(out, sortKey, sortDir);
+  $('#count').textContent = `符合 ${out.length} 檔／可計算 ${rows.length} 檔`;
+  $('#tbl thead').innerHTML = '<tr>' + COLS.map(([k, t]) =>
+    `<th data-k="${k}">${t}${k === sortKey ? (sortDir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('') + '</tr>';
+  $('#tbl tbody').innerHTML = out.slice(0, 400).map(r => `<tr class="click" data-c="${r.code}">
+    <td>${r.code}</td><td>${esc(r.name)}</td><td class="mut">${esc(r.industry)}</td><td>${num(r.price)}</td>
+    <td><b>${num(r.pe_est,1)}</b></td><td>${num(r.pe_rep,1)}</td>
+    <td>${r.pct == null ? '<span class="mut">–</span>' : `<span class="pbar"><i style="width:${r.pct}%"></i></span>${r.pct.toFixed(0)}%`}</td>
+    <td>${num(r.pe_med,1)}</td><td>${pct(r.discount)}</td><td>${num(r.eps_est)}</td><td>${pct(r.revision)}</td>
+    <td>${pct(r.yoy)}</td><td>${pct(r.yoy3)}</td><td>${num(r.value20,0)}</td><td>${num(r.score,1)}</td></tr>`).join('');
+}
+$('#tbl').addEventListener('click', e => {
+  const th = e.target.closest('th'), tr = e.target.closest('tr[data-c]');
+  if(th){ const k = th.dataset.k; if(k === sortKey) sortDir = -sortDir; else { sortKey = k; sortDir = ['score','yoy','yoy3','revision','value20'].includes(k) ? -1 : 1; } renderTable(); }
+  else if(tr) openStock(tr.dataset.c);
+});
+['#fPct','#fVal','#fGrow','#fRev','#fInd'].forEach(id => $(id).addEventListener('input', renderTable));
+seg('#mqSeg', v => { mq = v; loadScreen(); });
+loadScreen();
+</script>
+</body>
+</html>

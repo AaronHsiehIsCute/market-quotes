@@ -1,0 +1,90 @@
+name: close
+
+# Taiwan after-close update for stockpe, so no computer has to be on (see the stockpe README, "雲端自動更新"):
+# download the database bundle (release "db") -> `stockpe.py prices` (which uploads the new bundle)
+# -> export the static site -> deploy to Cloudflare Pages.
+# On-time starts come from the Cloudflare Worker stockpe-timer (13:40 and 14:47 Taipei); GitHub's own schedule
+# often starts hours late, so it is only a backup and is skipped once the site already has today's final close.
+# The code under stockpe/ is copied here from the Google Drive project by its sync_code.ps1 (do not edit it here).
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Run even if the site already has today's close
+        type: boolean
+        default: false
+  schedule:
+    - cron: '50 5 * * 1-5'    # 13:50 Taipei (backup)
+    - cron: '0 7 * * 1-5'     # 15:00 Taipei (backup)
+
+permissions:
+  contents: write
+
+concurrency:
+  group: stockpe-db
+  cancel-in-progress: false
+
+jobs:
+  close:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TZ: Asia/Taipei
+      PYTHONIOENCODING: utf-8
+      STOCKPE_PC: github
+      GITHUB_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        working-directory: stockpe
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Already done today?
+        id: check
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_OUTPUT"
+          import json, time, urllib.request
+          t = time.localtime()
+          today, hm = int(time.strftime('%Y%m%d', t)), t.tm_hour * 100 + t.tm_min
+          try:
+              a = json.load(urllib.request.urlopen('https://stockpe-cgw.pages.dev/data/ailine.json', timeout=30))['latest']
+              done = a['close_d'] >= today and (hm < 1440 or not a['provisional'])
+          except Exception:
+              done = False
+          print('skip=' + ('true' if done and '${{ inputs.force }}' != 'true' else 'false'))
+          EOF
+          cat "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v5
+        if: steps.check.outputs.skip != 'true'
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.skip != 'true'
+        with:
+          node-version: '22'
+
+      - name: Install
+        if: steps.check.outputs.skip != 'true'
+        run: pip install -q -r requirements.txt
+
+      - name: Download database
+        if: steps.check.outputs.skip != 'true'
+        run: python -m pe.dbsync pull
+
+      - name: Update prices (uploads the new database)
+        if: steps.check.outputs.skip != 'true'
+        run: python stockpe.py prices
+
+      - name: Export site
+        if: steps.check.outputs.skip != 'true'
+        run: python stockpe.py export --out ../site
+
+      - name: Deploy to Cloudflare Pages
+        if: steps.check.outputs.skip != 'true'
+        working-directory: site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 pages deploy . --project-name stockpe --branch main --commit-dirty=true
