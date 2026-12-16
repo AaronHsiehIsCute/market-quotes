@@ -21,23 +21,11 @@ d, p = day.strftime("%Y%m%d"), prev.strftime("%Y%m%d")
 ds, ym = day.strftime("%Y/%m/%d"), day.strftime("%Y%m")
 ts = int(time.time() * 1000)
 
-URLS = {
-    "TWSE OpenAPI STOCK_DAY_ALL": "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL",
-    "TPEx OpenAPI daily close": "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
-    "TWSE MI_INDEX (official close)": f"https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date={d}&type=ALLBUT0999&response=json",
-    "TPEx otc (official close)": f"https://www.tpex.org.tw/www/zh-tw/afterTrading/otc?date={ds}&type=EW&response=json",
-    "TWSE mis realtime": f"https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=tse_2330.tw|otc_6488.tw&json=1&delay=0&_={ts}",
-    "TWSE T86 (institutional)": f"https://www.twse.com.tw/rwd/zh/fund/T86?date={d}&selectType=ALLBUT0999&response=json",
-    "TPEx insti dailyTrade": f"https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade?date={ds}&type=Daily&sect=EW&response=json",
-    "TWSE MI_MARGN (margin, prev day)": f"https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?date={p}&selectType=ALL&response=json",
-    "TPEx margin balance (prev day)": f"https://www.tpex.org.tw/www/zh-tw/margin/balance?date={prev.strftime('%Y/%m/%d')}&response=json",
-    "TWSE FMTQIK (index volume)": f"https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?date={ym}01&response=json",
-    "TPEx index inx": f"https://www.tpex.org.tw/www/zh-tw/indexInfo/inx?date={day.strftime('%Y/%m')}/01&response=json",
-    "TWSE MI_5MINS": f"https://www.twse.com.tw/rwd/zh/afterTrading/MI_5MINS?date={d}&response=json",
-    "TWSE OpenAPI t187ap11_L": "https://openapi.twse.com.tw/v1/opendata/t187ap11_L",
-    "doc.twse report dates": "https://doc.twse.com.tw/server-java/t57sb01?step=1&colorchoice=1&co_id=2330&year=&seamon=&mtype=A&",
-    "Yahoo ^TWII": "https://query1.finance.yahoo.com/v8/finance/chart/%5ETWII?range=5d&interval=1d",
-}
+URLS = {}
+for k in (1, 2, 3):
+    URLS[f"TPEx otc (official close) #{k}"] = f"https://www.tpex.org.tw/www/zh-tw/afterTrading/otc?date={ds}&type=EW&response=json"
+    URLS[f"TPEx OpenAPI daily close #{k}"] = "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes"
+URLS["TPEx otc csv"] = f"https://www.tpex.org.tw/www/zh-tw/afterTrading/otc?date={ds}&type=EW&response=csv"
 
 
 def rows(obj):
@@ -54,7 +42,7 @@ for name, url in URLS.items():
     t0 = time.time()
     r = {"name": name}
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=40) as resp:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=150) as resp:
             b = resp.read()
             r["status"] = resp.status
         r["bytes"] = len(b)
