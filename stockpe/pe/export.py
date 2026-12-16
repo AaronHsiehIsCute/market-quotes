@@ -75,6 +75,8 @@ def run(con, out=None, log=print, pages_only=False, ai_only=False):
         "price_date": con.execute("SELECT MAX(last_date) FROM price WHERE code NOT LIKE '^%' AND code NOT LIKE 'm:%'").fetchone()[0],
         "market": rules.market_state(db.get_price(con, "^TWII")),
         "exported": time.strftime("%Y-%m-%d %H:%M"),
+        # 匯出時的資料庫版本：deploy.ps1 -SkipExport 用它判斷匯出資料夾是不是目前這份資料庫匯出的
+        "db": "{gen}-{id}".format(**(db.version() or {"gen": 0, "id": None})),
     })
     for ix in ("TWII", "TWOII"):
         p = db.get_price(con, "^" + ix)

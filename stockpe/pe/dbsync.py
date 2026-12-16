@@ -8,7 +8,7 @@
 data/db_sync.json 記上次和雲端一致的 id（兩台電腦經 Google 雲端硬碟共用這個檔）。
 上傳前雲端若已被別人更新（和本機分岔）就不傳，下次寫入前以雲端為準重新下載。
 
-指令：python -m pe.dbsync status | pull | push [--force]
+指令：python -m pe.dbsync status | pull | push [--force] | sync（deploy.ps1 用：先和雲端對齊）
 權杖：GitHub Actions 用 GITHUB_TOKEN；電腦上用 git 記住的 GitHub 登入（git credential fill，不會跳視窗）。
 設 STOCKPE_CLOUD_DB=0 可整個關掉（只用本機資料庫）。
 """
@@ -272,6 +272,10 @@ def main(argv):
     cmd = argv[0] if argv else "status"
     if cmd == "pull":
         pull()
+    elif cmd == "sync":                        # 和雲端對齊（deploy.ps1 匯出前用）：雲端不同就下載，本機有沒傳的就上傳
+        before_write()
+        v = db.version() or {"gen": 0, "id": None}
+        print(f"db={v['gen']}-{v['id']}")
     elif cmd == "push":
         if not (db.version() or {}).get("id"):
             db.mark_written(db.connect())      # 舊資料庫還沒有 id：補一個（版本號 +1）
