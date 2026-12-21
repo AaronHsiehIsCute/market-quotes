@@ -166,11 +166,9 @@ async function loadWatch(msg){
   watch = w.items; editable = w.editable;
   const a = $('#acct');
   if(w.account){
-    a.innerHTML = `已用 <b>${esc(w.user && w.user.email || 'Google 帳號')}</b> 登入，自選存在帳號裡（電腦、手機同一份）<button type="button" id="logout">登出</button>`;
-    $('#logout').onclick = async () => { await accountLogout(); loadWatch('已登出'); };
+    a.innerHTML = `已用 <b>${esc(w.user && w.user.email || 'Google 帳號')}</b> 登入，自選存在帳號裡（電腦、手機同一份；登出在右上角）`;
   } else if(w.login){
-    a.innerHTML = '<span id="gbtn"></span><span class="mut">登入 Google，自選清單就跟著帳號走，電腦、手機同一份（<a href="/privacy">隱私權說明</a>）</span>';
-    googleButton($('#gbtn'), w.login, () => loadWatch('已登入；這個瀏覽器原本的自選已併進帳號'), m => { $('#wMsg').textContent = m; });
+    a.innerHTML = '<span class="mut">按右上角「登入」用 Google 帳號登入，自選清單就跟著帳號走，電腦、手機同一份（<a href="/privacy">隱私權說明</a>）</span>';
   } else a.innerHTML = '';
   $('#wMsg').textContent = msg || (w.local ? '自選股存在這個瀏覽器裡；換裝置或清除瀏覽資料就會不見。' : '') +
     '自選股不論是否入選都會列出，並標示卡在哪一層；任何清單中點 ☆ 也能加入。';

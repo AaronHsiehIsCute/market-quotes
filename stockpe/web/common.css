@@ -21,6 +21,7 @@
 .themesw[aria-checked=true] .knob{transform:translateX(26px)}
 .themesw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #search{display:flex;align-items:center;gap:6px}
+.acct-hdr{display:flex;align-items:center;gap:8px;min-height:28px}.acct-hdr:empty{display:none}.acct-hdr button{padding:3px 10px}
 .qwrap{position:relative}
 #qsug{position:absolute;top:calc(100% + 4px);left:0;min-width:100%;width:max-content;max-width:280px;z-index:50;background:var(--surface);
   border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.25);padding:4px;max-height:360px;overflow:auto}

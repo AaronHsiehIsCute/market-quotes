@@ -82,12 +82,12 @@ if(IS_STATIC){
   };
 }
 // Google 登入按鈕：載入 Google 官方登入元件，登入成功後呼叫 done(user)
-function googleButton(el, clientId, done, fail){
+function googleButton(el, clientId, done, fail, look = {}){
   const go = () => {
     google.accounts.id.initialize({client_id: clientId, auto_select: false, cancel_on_tap_outside: true,
       callback: r => accountLogin(r.credential).then(done, e => fail(e.message))});
     google.accounts.id.renderButton(el, {type: 'standard', theme: isDark() ? 'filled_black' : 'outline', size: 'medium',
-      text: 'signin_with', shape: 'pill', locale: 'zh-TW'});
+      text: 'signin_with', shape: 'pill', locale: 'zh-TW', ...look});
   };
   if(window.google && google.accounts) return go();
   const sc = document.createElement('script');
@@ -153,6 +153,7 @@ function renderHeader(active){
       <span class="qwrap"><input id="q" placeholder="代號或名稱，例如 2317" size="18" autocomplete="off"
         role="combobox" aria-autocomplete="list" aria-controls="qsug" aria-expanded="false">
         <div id="qsug" role="listbox" class="hide"></div></span><button>查個股</button></form>
+    <div id="acctHdr" class="acct-hdr"></div>
   </header>`);
   syncThemeSwitch();
   $('#themesw').addEventListener('click', () => setTheme(isDark() ? 'light' : 'dark'));
@@ -160,6 +161,21 @@ function renderHeader(active){
   searchBox();
   loadStatus();
   pctCalc();
+  if(IS_STATIC) accountHeader();
+}
+// 右上角帳號（雲端版）：沒登入顯示 Google 登入按鈕；登入後顯示帳號與登出。登入、登出後重新整理，各頁的自選一起換
+async function accountHeader(){
+  const el = $('#acctHdr');
+  let w; try { w = await fetch('/api/watch').then(r => r.json()); } catch(e){ return; }
+  if(w.account){
+    const who = (w.user && w.user.email || '').split('@')[0] || '已登入';
+    el.innerHTML = `<span class="mut" title="自選清單存在 ${esc(w.user && w.user.email || 'Google 帳號')}">${esc(who)}</span><button type="button" id="hdrOut">登出</button>`;
+    $('#hdrOut').onclick = async () => { await accountLogout(); location.reload(); };
+  } else if(w.login){
+    el.innerHTML = '<span id="hdrIn" title="用 Google 帳號登入後，自選清單跟著帳號走，電腦、手機同一份"></span>';
+    googleButton($('#hdrIn'), w.login, () => location.reload(), m => { el.innerHTML = `<span class="mut">${esc(m)}</span>`; },
+      {size: 'small', text: 'signin'});
+  }
 }
 // ---- 財報公布日標記（像 TradingView 的 E）：K 線、河流圖底下一排小方塊 ----
 // dates：圖上每一格的日期（遞增）；reports：[[公布日, '2026Q3'], …]。公布日落在哪一格（第一個 ≥ 公布日的格子）就標在那。
