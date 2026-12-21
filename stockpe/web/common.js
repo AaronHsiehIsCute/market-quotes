@@ -17,14 +17,42 @@ if(IS_STATIC){
   const raw = window.fetch.bind(window);
   const reply = (obj, status = 200) => new Response(JSON.stringify(obj), {status, headers: {'Content-Type': 'application/json'}});
   let names = null;
+  const allNames = async () => names || (names = await raw('/data/names.json').then(r => r.json()));
+  // 自選清單：雲端版存在每個人自己的瀏覽器（localStorage），互不影響；第一次用時以站上匯出的清單當起點
+  const WKEY = 'stockpe_watch';
+  const wLoad = async () => {
+    try { const v = JSON.parse(localStorage.getItem(WKEY)); if(Array.isArray(v)) return v; } catch(e) {}
+    const d = await raw('/data/watch.json').then(r => r.ok ? r.json() : {items: []}).catch(() => ({items: []}));
+    return d.items.map(({code, added}) => ({code, added}));
+  };
+  const wNamed = async items => { const m = new Map(await allNames()); return items.map(x => ({...x, name: m.get(x.code) || ''})); };
+  const today = () => { const d = new Date(Date.now() + 8 * 3600e3); return +d.toISOString().slice(0, 10).replace(/-/g, ''); };
+  async function watchApi(opt){
+    let items = await wLoad();
+    if(!opt || !opt.method || opt.method === 'GET') return reply({items: await wNamed(items), editable: true, local: true});
+    let b = {}; try { b = JSON.parse(opt.body || '{}'); } catch(e) {}
+    const s = String(b.code || '').trim().slice(0, 20), hit = (await allNames()).find(([c, n]) => c === s || n === s);
+    const code = hit ? hit[0] : s;
+    if(b.action === 'add'){
+      if(!hit) return reply({error: '找不到這檔股票'}, 404);
+      if(!items.some(x => x.code === code)) items.push({code, added: today()});
+    } else {
+      if(!items.some(x => x.code === code)) return reply({error: '找不到這檔股票'}, 404);
+      items = items.filter(x => x.code !== code);
+    }
+    try { localStorage.setItem(WKEY, JSON.stringify(items)); }
+    catch(e){ return reply({error: '這個瀏覽器不允許儲存（可能是無痕模式）'}, 500); }
+    return reply({code, items: await wNamed(items), editable: true, local: true});
+  }
   window.fetch = async (u, opt) => {
     if(typeof u !== 'string' || !u.startsWith('/api/') || u.startsWith('/api/live')) return raw(u, opt);
-    if(opt && opt.method && opt.method !== 'GET') return reply({error: '雲端版只能看；自選清單請在本機修改'}, 403);
     const url = new URL(u, location.origin);
+    if(url.pathname === '/api/watch') return watchApi(opt);
+    if(opt && opt.method && opt.method !== 'GET') return reply({error: '雲端版只能看'}, 403);
     if(url.pathname === '/api/search'){      // 和伺服器同樣的規則：代號或名稱完全相同優先，再來是名稱包含
       const s = (url.searchParams.get('q') || '').trim().slice(0, 20);
       if(!s) return reply([]);
-      if(!names) names = await raw('/data/names.json').then(r => r.json());
+      await allNames();
       const hit = names.filter(([c, n]) => c === s || n === s || n.includes(s))
         .sort((a, b) => (b[0] === s) - (a[0] === s) || (b[1] === s) - (a[1] === s) || a[0].localeCompare(b[0]));
       return reply(hit.slice(0, 8).map(([code, name]) => ({code, name})));

@@ -207,6 +207,7 @@ function setData(d){
 (async () => {
   fetch('/api/watch').then(r => r.json()).then(w => {
     watch = w.items; editable = w.editable;
+    if(w.local) $('#wMsg').textContent = '自選股存在這個瀏覽器裡，只有你看得到；換裝置或清除瀏覽資料就會不見。不論是否入選都會列出，並標示卡在哪一層；任何清單中點 ☆ 也能加入。';
     let m = null; try { m = sessionStorage.getItem('cheapMode'); } catch(e) {}
     if(m && m !== 'pass') $(`#stSeg button[data-v="${m}"]`).click(); else render();
   });

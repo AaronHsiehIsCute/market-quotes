@@ -3,7 +3,7 @@
 - 輸出到雲端硬碟以外的資料夾（預設 %USERPROFILE%\\stockpe_site；不放 AppData：Claude 桌面版開的程式寫 AppData\\Local 會被導到它自己的虛擬資料夾，排程看不到）：約 450 MB、6,000 個檔，放雲端硬碟會每天整包同步。
 - 網頁在靜態站上由 common.js 的 STATIC 模式把 /api/... 改讀 /data/...json（對照表見 common.js 的 staticUrl）。
 - 盤中即時價 /api/live 由 Pages Function（cloud/functions/api/live.js）向證交所抓，不在這裡匯出。
-- 自選清單在雲端只能看；個股頁的「淨利率基準 近1季」只在本機有（雲端只匯出近 4 季，省一半空間）。
+- 自選清單在雲端存在每個人自己的瀏覽器（web/common.js，第一次以這裡匯出的清單當起點）；個股頁的「淨利率基準 近1季」只在本機有（雲端只匯出近 4 季，省一半空間）。
 """
 import json
 import os
