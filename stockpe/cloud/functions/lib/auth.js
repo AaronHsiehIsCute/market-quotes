@@ -75,7 +75,9 @@ export async function loadList(env, sub){
   const v = await env.WATCH.get(listKey(sub), 'json');
   return v && Array.isArray(v.items) ? v.items : [];
 }
-export const saveList = (env, sub, items) => env.WATCH.put(listKey(sub), JSON.stringify({items, updated: Date.now()}));
+// 清單清空就整筆刪掉（隱私權說明 /privacy：移除全部自選＝刪除帳號資料）
+export const saveList = (env, sub, items) => items.length
+  ? env.WATCH.put(listKey(sub), JSON.stringify({items, updated: Date.now()})) : env.WATCH.delete(listKey(sub));
 let codes = null, codesAt = 0;
 export async function knownCodes(request, env){
   if(!codes || Date.now() - codesAt > 6 * 3600e3){

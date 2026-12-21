@@ -16,7 +16,8 @@ from . import ailine, calc, cheap, chips, db, rules, volpace, watch
 ROOT = db.ROOT
 OUT = Path(os.environ.get("STOCKPE_SITE") or Path.home() / "stockpe_site")
 PAGES = {"index.html": "cheap.html", "cheap.html": "cheap.html", "screen.html": "screen.html",
-         "stock.html": "stock.html", "backtest.html": "backtest.html", "chips.html": "chips.html"}
+         "stock.html": "stock.html", "backtest.html": "backtest.html", "chips.html": "chips.html",
+         "privacy.html": "privacy.html"}
 
 
 def _dump(path, obj):
