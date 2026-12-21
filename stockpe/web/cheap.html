@@ -23,6 +23,7 @@ tr.grp b{font-size:15px;margin-right:8px}
 tr.grp.t1 b{color:var(--accent)}
 tr.grp.t3 td{opacity:.85}
 td.wnote{min-width:260px;max-width:380px}td.wnote .tag{white-space:normal}td.wsig{min-width:215px}
+.acct{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;width:100%;color:var(--ink2)} .acct:empty{display:none}
 </style>
 </head>
 <body>
@@ -51,6 +52,7 @@ td.wnote{min-width:260px;max-width:380px}td.wnote .tag{white-space:normal}td.wsi
   <div class="card filters hide" id="watchBar">
     <form id="wForm"><input id="wIn" placeholder="代號或名稱，例如 2330" size="20"> <button>加入自選</button></form>
     <span class="mut" id="wMsg">自選股不論是否入選都會列出，並標示卡在哪一層。任何清單中點 ☆ 也能加入。</span>
+    <div id="acct" class="acct"></div>
   </div>
   <div class="card">
     <div class="legend">
@@ -158,6 +160,22 @@ function render(){
     `<tr><td colspan="16" class="mut" style="text-align:center;padding:28px">${st === 'watch' && !watch.length
       ? (editable ? '還沒有自選股。在上方輸入代號，或在入選／未入選清單中點 ☆ 加入。' : '目前沒有自選股。') : '沒有符合條件的個股'}</td></tr>`;
 }
+// 雲端版：登入 Google 的自選存在帳號，沒登入存在這個瀏覽器（web/common.js）
+async function loadWatch(msg){
+  const w = await fetch('/api/watch').then(r => r.json());
+  watch = w.items; editable = w.editable;
+  const a = $('#acct');
+  if(w.account){
+    a.innerHTML = `已用 <b>${esc(w.user && w.user.email || 'Google 帳號')}</b> 登入，自選存在帳號裡（電腦、手機同一份）<button type="button" id="logout">登出</button>`;
+    $('#logout').onclick = async () => { await accountLogout(); loadWatch('已登出'); };
+  } else if(w.login){
+    a.innerHTML = '<span id="gbtn"></span><span class="mut">登入 Google，自選清單就跟著帳號走，電腦、手機同一份</span>';
+    googleButton($('#gbtn'), w.login, () => loadWatch('已登入；這個瀏覽器原本的自選已併進帳號'), m => { $('#wMsg').textContent = m; });
+  } else a.innerHTML = '';
+  $('#wMsg').textContent = msg || (w.local ? '自選股存在這個瀏覽器裡；換裝置或清除瀏覽資料就會不見。' : '') +
+    '自選股不論是否入選都會列出，並標示卡在哪一層；任何清單中點 ☆ 也能加入。';
+  render();
+}
 async function setWatch(action, code){
   const r = await fetch('/api/watch', {method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({action, code})});
@@ -205,9 +223,7 @@ function setData(d){
   if(!liveTick) liveTick = livePoll(() => shown, j => { LIVE = j.q || {}; if(Object.keys(LIVE).length) render(); });
 }
 (async () => {
-  fetch('/api/watch').then(r => r.json()).then(w => {
-    watch = w.items; editable = w.editable;
-    if(w.local) $('#wMsg').textContent = '自選股存在這個瀏覽器裡，只有你看得到；換裝置或清除瀏覽資料就會不見。不論是否入選都會列出，並標示卡在哪一層；任何清單中點 ☆ 也能加入。';
+  loadWatch().then(() => {
     let m = null; try { m = sessionStorage.getItem('cheapMode'); } catch(e) {}
     if(m && m !== 'pass') $(`#stSeg button[data-v="${m}"]`).click(); else render();
   });

@@ -18,7 +18,8 @@ if(IS_STATIC){
   const reply = (obj, status = 200) => new Response(JSON.stringify(obj), {status, headers: {'Content-Type': 'application/json'}});
   let names = null;
   const allNames = async () => names || (names = await raw('/data/names.json').then(r => r.json()));
-  // 自選清單：雲端版存在每個人自己的瀏覽器（localStorage），互不影響；第一次用時以站上匯出的清單當起點
+  // 自選清單：登入 Google 的人存在帳號裡（cloud/functions/api/watch.js，電腦、手機同一份）；
+  // 沒登入就存在每個人自己的瀏覽器（localStorage），互不影響；第一次用時以站上匯出的清單當起點
   const WKEY = 'stockpe_watch';
   const wLoad = async () => {
     try { const v = JSON.parse(localStorage.getItem(WKEY)); if(Array.isArray(v)) return v; } catch(e) {}
@@ -28,8 +29,14 @@ if(IS_STATIC){
   const wNamed = async items => { const m = new Map(await allNames()); return items.map(x => ({...x, name: m.get(x.code) || ''})); };
   const today = () => { const d = new Date(Date.now() + 8 * 3600e3); return +d.toISOString().slice(0, 10).replace(/-/g, ''); };
   async function watchApi(opt){
+    let login = null;
+    try {
+      const r = await raw('/api/watch', opt), j = await r.json();
+      if(j.account) return reply(j.items ? {...j, items: await wNamed(j.items)} : j, r.status);
+      login = j.login || null;
+    } catch(e) {}     // 沒有雲端函式（例如本機預覽匯出的網站）就只用瀏覽器存的
     let items = await wLoad();
-    if(!opt || !opt.method || opt.method === 'GET') return reply({items: await wNamed(items), editable: true, local: true});
+    if(!opt || !opt.method || opt.method === 'GET') return reply({items: await wNamed(items), editable: true, local: true, login});
     let b = {}; try { b = JSON.parse(opt.body || '{}'); } catch(e) {}
     const s = String(b.code || '').trim().slice(0, 20), hit = (await allNames()).find(([c, n]) => c === s || n === s);
     const code = hit ? hit[0] : s;
@@ -42,12 +49,25 @@ if(IS_STATIC){
     }
     try { localStorage.setItem(WKEY, JSON.stringify(items)); }
     catch(e){ return reply({error: '這個瀏覽器不允許儲存（可能是無痕模式）'}, 500); }
-    return reply({code, items: await wNamed(items), editable: true, local: true});
+    return reply({code, items: await wNamed(items), editable: true, local: true, login});
   }
+  // 登入／登出：登入時把這個瀏覽器存的自選併進帳號，之後瀏覽器這份清空（共用電腦登出後不會留下別人的清單）
+  window.accountLogin = async credential => {
+    const r = await raw('/api/login', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({credential})});
+    const j = await r.json(); if(!r.ok) throw new Error(j.error || '登入失敗');
+    let local = null; try { local = JSON.parse(localStorage.getItem(WKEY)); } catch(e) {}
+    if(Array.isArray(local) && local.length){
+      const m = await raw('/api/watch', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action: 'merge', items: local})});
+      if(m.ok) localStorage.setItem(WKEY, '[]');
+    } else if(!Array.isArray(local)) localStorage.setItem(WKEY, '[]');
+    return j.user;
+  };
+  window.accountLogout = () => raw('/api/logout', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
   window.fetch = async (u, opt) => {
     if(typeof u !== 'string' || !u.startsWith('/api/') || u.startsWith('/api/live')) return raw(u, opt);
     const url = new URL(u, location.origin);
     if(url.pathname === '/api/watch') return watchApi(opt);
+    if(['/api/login', '/api/logout'].includes(url.pathname)) return raw(u, opt);
     if(opt && opt.method && opt.method !== 'GET') return reply({error: '雲端版只能看'}, 403);
     if(url.pathname === '/api/search'){      // 和伺服器同樣的規則：代號或名稱完全相同優先，再來是名稱包含
       const s = (url.searchParams.get('q') || '').trim().slice(0, 20);
@@ -60,6 +80,20 @@ if(IS_STATIC){
     const f = staticPath(url.pathname, url.searchParams);
     return f ? raw(f) : reply({error: 'not found'}, 404);
   };
+}
+// Google 登入按鈕：載入 Google 官方登入元件，登入成功後呼叫 done(user)
+function googleButton(el, clientId, done, fail){
+  const go = () => {
+    google.accounts.id.initialize({client_id: clientId, auto_select: false, cancel_on_tap_outside: true,
+      callback: r => accountLogin(r.credential).then(done, e => fail(e.message))});
+    google.accounts.id.renderButton(el, {type: 'standard', theme: isDark() ? 'filled_black' : 'outline', size: 'medium',
+      text: 'signin_with', shape: 'pill', locale: 'zh-TW'});
+  };
+  if(window.google && google.accounts) return go();
+  const sc = document.createElement('script');
+  sc.src = 'https://accounts.google.com/gsi/client'; sc.async = true; sc.onload = go;
+  sc.onerror = () => fail('Google 登入元件載入失敗（可能被擋廣告的外掛擋住）');
+  document.head.appendChild(sc);
 }
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
