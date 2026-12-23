@@ -522,7 +522,7 @@ def update_margin(con, log=print, days=22, since=None):
 def fetch_report_dates(code):
     """回傳 {(西元年, 季): yyyymmdd}（同一季多個檔案取最早上傳的）；失敗回傳 None。上市、上櫃都查得到。"""
     r = _request("GET", f"https://doc.twse.com.tw/server-java/t57sb01?step=1&colorchoice=1&co_id={code}"
-                        "&year=&seamon=&mtype=A&", tries=2)
+                        "&year=&seamon=&mtype=A&check2858=Y&", tries=2)   # check2858：金控直接列本身的報告，不停在子公司選單
     if r is None or r.status_code != 200:
         return None
     t = r.content.decode("big5", "replace")
