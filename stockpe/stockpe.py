@@ -13,6 +13,7 @@
 """
 import argparse
 import sys
+from datetime import datetime
 
 for _st in (sys.stdout, sys.stderr):
     try:
@@ -72,6 +73,12 @@ def cmd_prices(a):
     # 法人、融資也順便補（每日排程只跑這個；缺的日子都補，當天還沒公布的先跳過）
     fetch.update_chips(con, log, days=10)
     fetch.update_margin(con, log, days=10)
+    # 財報公布日（E 標記）：13:40 那次趕時間不查，14:30 後才補；失敗不影響收盤更新
+    if int(datetime.now().strftime("%H%M")) >= 1430:
+        try:
+            fetch.update_report_dates(con, log, max_n=60, max_streak=2)
+        except Exception as e:
+            log(f"  [警告] 財報公布日這次沒補成：{type(e).__name__}: {e}")
     log("[3/3] 重算篩選結果")
     for mq in (4, 1):
         calc.screen(con, mq=mq, use_cache=False)

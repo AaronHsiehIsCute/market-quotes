@@ -536,14 +536,17 @@ def fetch_report_dates(code):
             continue
         k = (int(m.group(1)) + 1911, "一二三四".index(m.group(2)) + 1)
         v = (int(d.group(1)) + 1911) * 10000 + int(d.group(2)) * 100 + int(d.group(3))
+        if v < k[0] * 10000:               # 來源年度打錯（例：5285 有一筆標成 2108 年）
+            continue
         out[k] = min(out.get(k, v), v)
     return out
 
 
-def update_report_dates(con, log=print, since_year=2015, full=False, until=None, max_n=None):
+def update_report_dates(con, log=print, since_year=2015, full=False, until=None, max_n=None, max_streak=8):
     """補財報公布日：已有季報 EPS、但還沒有公布日的公司才查（每家一次查全部年度）。
     full=True 時全部公司重查一次（第一次回補用，約 2,000 次請求、間隔 2 秒，約 1.5 小時）。
-    max_n：這次最多查幾家（update 用，避免還沒回補完時每次更新都要跑 40 分鐘）。"""
+    max_n：這次最多查幾家（update 用，避免還沒回補完時每次更新都要跑 40 分鐘）。
+    max_streak：連續幾家失敗就停（被擋時每家要等約 2 分鐘，收盤自動更新用小一點的值）。"""
     if full:
         codes = [c for (c,) in con.execute("SELECT DISTINCT code FROM eps_cum WHERE year >= ? ORDER BY code", (since_year,))]
     else:
@@ -551,10 +554,11 @@ def update_report_dates(con, log=print, since_year=2015, full=False, until=None,
             "SELECT DISTINCT e.code FROM eps_cum e LEFT JOIN report_dates r "
             "ON r.code = e.code AND r.year = e.year AND r.season = e.season "
             "WHERE e.year >= ? AND r.date IS NULL ORDER BY e.code", (since_year,))]
-    # 同一家今天已查過就不再查（沒上傳電子書的不會一直重打；全部重查中斷後重跑也會接著查）
-    tried = {k[3:] for (k,) in con.execute("SELECT key FROM fetch_log WHERE key LIKE 'rd:%' AND fetched_at = ?",
-                                            (today_int(),))}
-    codes = [c for c in codes if c not in tried]
+    # 3 天內查過就先不查（全部重查時只跳過今天查過的，中斷後重跑會接著查）；最久沒查的排前面，
+    # 免得一直查不到的公司每次都佔掉名額，後面的永遠輪不到
+    tried = {k[3:]: d for k, d in con.execute("SELECT key, fetched_at FROM fetch_log WHERE key LIKE 'rd:%'")}
+    since = today_int() if full else int((datetime.now() - timedelta(days=2)).strftime("%Y%m%d"))
+    codes = sorted((c for c in codes if tried.get(c, 0) < since), key=lambda c: (tried.get(c, 0), c))
     if max_n is not None and len(codes) > max_n:
         log(f"  財報公布日：還有 {len(codes)} 家沒有公布日，這次先查 {max_n} 家（全部回補用 reportdates --full）")
         codes = codes[:max_n]
@@ -574,7 +578,7 @@ def update_report_dates(con, log=print, since_year=2015, full=False, until=None,
         if got is None:
             fail += 1
             streak += 1
-            if streak >= 8:
+            if streak >= max_streak:
                 log(f"  [警告] 電子書查詢連續失敗，先停（已查 {n} 家），下次更新會接著查")
                 break
             continue
