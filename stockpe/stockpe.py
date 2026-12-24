@@ -2,7 +2,7 @@
 
   python stockpe.py update            完整更新（月營收、季報、全部股價）並重算篩選結果
   python stockpe.py update --quick    快速更新（只抓最新月營收 / 季報 / 最新收盤）
-  python stockpe.py prices            只更新股價、指數、AI 合理價並重算清單（收盤後 13:40 起就有當天收盤）
+  python stockpe.py prices            更新股價、指數、AI 合理價並重算清單（收盤後 13:40 起就有當天收盤；14:30 後順便補月營收、季報）
   python stockpe.py cheap [-n 30]     「成長估值篩選」清單（三層規則：排除、便宜、確認）
   python stockpe.py watch [add|rm 代號…] 自選清單：不論是否入選都列出估值與卡關原因
   python stockpe.py backtest          重跑回測，檢驗規則與各指標的歷史表現
@@ -81,12 +81,22 @@ def cmd_prices(a):
         flowcast.update(con, log)
     except Exception as e:
         log(f"  [警告] 法人動向預報這次沒算成：{type(e).__name__}: {e}")
-    # 財報公布日（E 標記）：13:40 那次趕時間不查，14:30 後才補；失敗不影響收盤更新
-    if int(datetime.now().strftime("%H%M")) >= 1430:
-        try:
-            fetch.update_report_dates(con, log, max_n=60, max_streak=2)
-        except Exception as e:
-            log(f"  [警告] 財報公布日這次沒補成：{type(e).__name__}: {e}")
+    # 月營收、季報、董監質押、財報公布日（E 標記）：13:40 那次趕時間不查，14:30 後（含晚上的備援）才補；
+    # 平常只有幾個請求（約 30 秒），任何一項失敗都不影響收盤更新
+    hm = int(datetime.now().strftime("%H%M"))
+    if hm >= 1430 or hm < 800:              # 備援有時拖到半夜才跑
+        for name, job in (("月營收", lambda: "新增 {} 筆，最新月份 {}".format(*fetch.update_revenue(con, log, budget=120))),
+                          ("季報", lambda: f"新增 {fetch.update_eps(con, log, budget=120)} 筆"),
+                          ("新掛牌股價", lambda: fetch.update_new_prices(con, log)),
+                          ("董監質押", lambda: fetch.update_insiders(con, log)),
+                          ("財報公布日", lambda: fetch.update_report_dates(con, log, max_n=60, max_streak=2))):
+            try:
+                msg = job()
+                if msg:
+                    log(f"  {name}：{msg}")
+            except Exception as e:
+                con.rollback()
+                log(f"  [警告] {name}這次沒補成：{type(e).__name__}: {e}")
     log("[3/3] 重算篩選結果")
     for mq in (4, 1):
         calc.screen(con, mq=mq, use_cache=False)

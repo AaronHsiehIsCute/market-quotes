@@ -8,7 +8,7 @@
 <script>try{var t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <style>
 #hdr{position:static}      /* 這一頁固定在上面的是股價抬頭，不是導覽列 */
-main{max-width:1680px;padding:0 0 60px} .grid{padding:8px} .grid>.card{scroll-margin-top:150px}
+main{max-width:var(--shell);padding:0 0 60px} .grid{padding:8px} .grid>.card{scroll-margin-top:150px}
 #top{position:sticky;top:0;z-index:20;display:grid;grid-template-columns:auto 1fr;gap:0 40px;align-items:center;padding:10px 24px 0}
 #top .st{max-width:900px} #jump{grid-column:1/-1;display:flex;gap:2px;margin:4px -10px 0}
 #jump button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:7px 10px;color:var(--ink2)} #jump button.on{color:var(--ink);border-color:var(--accent);font-weight:600}

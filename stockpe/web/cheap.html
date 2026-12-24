@@ -28,10 +28,16 @@ td .tags{white-space:normal;min-width:220px;max-width:340px;padding:4px 0;font-f
 #more .on{color:var(--accent)}
 @media (min-width:901px){
   body{height:100vh;display:flex;flex-direction:column;overflow:hidden} #hdr{flex:none}
-  main{flex:1;min-height:0;display:flex;width:100%} #list{flex:1;display:flex;flex-direction:column}
+  main{flex:1;min-height:0;display:flex;width:100%;max-width:var(--shell);margin:0 auto} #list{flex:1;display:flex;flex-direction:column}
   #wrap{flex:1;min-height:0} #side{width:min(46%,640px);flex:none;border-left:1px solid var(--line);overflow-y:auto;background:var(--bg)}
   body.all #side{display:none} #mClose{display:none}
 }
+/* 寬螢幕：清單只留需要的寬度，其餘給圖表，讓圖落在螢幕中間 */
+@media (min-width:1600px){
+  #list{flex:none;width:760px} body.all #list{flex:1;width:auto} #side{flex:1;width:auto}
+  #side .kchart{height:clamp(310px,42vh,520px)} #sIdx .kchart{height:clamp(420px,56vh,680px)} #sRiver{height:clamp(270px,34vh,420px)}
+}
+@media (min-width:1780px){main{border:solid var(--line);border-width:0 1px}}
 /* 手機：每檔一張卡片列；大盤圖點頁首的指數才展開 */
 @media (max-width:900px){
   main{display:flex;flex-direction:column;padding:0 0 16px} #side{order:-1;display:none} body.idx #side{display:block} #sStk,#bAll{display:none!important}

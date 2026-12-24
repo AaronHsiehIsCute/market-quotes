@@ -34,8 +34,10 @@ input::placeholder{color:var(--muted)}
 h2{font-size:var(--s4);font-weight:650;margin:0} h3{font-size:14px;font-weight:600;margin:0 0 8px}
 
 /* ---- 頁首：導覽列＋大盤條 ---- */
+/* 超寬螢幕（34 吋等）：內容集中在中間，頁首、大盤條和內容左右對齊 */
+:root{--shell:1760px; --side:max(0px,calc(50% - var(--shell) / 2))}
 #hdr{position:sticky;top:0;z-index:30;background:var(--surface)}
-.top{display:flex;align-items:stretch;height:48px;padding:0 16px;gap:18px;border-bottom:1px solid var(--line)}
+.top{display:flex;align-items:stretch;height:48px;padding:0 calc(var(--side) + 16px);gap:18px;border-bottom:1px solid var(--line)}
 .brand{align-self:center;font-size:var(--s3);font-weight:650;color:var(--ink);white-space:nowrap} .brand:hover{text-decoration:none}
 nav{display:flex;gap:2px}
 nav a{display:flex;align-items:center;padding:0 12px;font-size:14px;color:var(--ink2);border-top:2px solid transparent;border-bottom:2px solid transparent;white-space:nowrap}
@@ -44,7 +46,7 @@ nav a:hover{color:var(--ink);text-decoration:none} nav a.on{color:var(--ink);fon
 #themesw{align-self:center;width:30px;height:30px;padding:0;border:0;background:none;color:var(--ink2);font-size:16px;line-height:1;margin:0 -8px}
 #themesw:hover{color:var(--ink)}
 .acct-hdr{display:flex;align-items:center;gap:8px} .acct-hdr:empty{display:none} .acct-hdr button{padding:3px 10px}
-#mk{display:flex;align-items:center;height:36px;padding:0 4px;border-bottom:1px solid var(--line);overflow-x:auto;white-space:nowrap;scrollbar-width:none}
+#mk{display:flex;align-items:center;height:36px;padding:0 calc(var(--side) + 4px);border-bottom:1px solid var(--line);overflow-x:auto;white-space:nowrap;scrollbar-width:none}
 #mk::-webkit-scrollbar{display:none}
 #mk .c{display:inline-flex;align-items:center;gap:8px;height:100%;padding:0 12px;border:0;border-right:1px solid var(--line);border-radius:0;background:none;flex:none}
 #mk .c:last-child{border-right:0} #mk .c:empty{display:none} #mk button.c:hover{background:var(--row)} #mk b{font-weight:600} #mk .tag{margin:0}
@@ -130,7 +132,7 @@ tbody tr.click{cursor:pointer} tbody tr.click:hover{background:var(--row)}
 .kend{position:absolute;z-index:5;right:14px;bottom:38px;padding:2px 9px;font-size:12px;opacity:.9}
 
 /* ---- 右下角漲跌幅計算機 ---- */
-#pcalc{position:fixed;right:16px;bottom:16px;z-index:40;display:flex;flex-direction:column;align-items:flex-end;gap:10px;pointer-events:none}
+#pcalc{position:fixed;right:calc(var(--side) + 16px);bottom:16px;z-index:40;display:flex;flex-direction:column;align-items:flex-end;gap:10px;pointer-events:none}
 #pcalc .pc-btn{width:38px;height:38px;border-radius:50%;padding:0;font-size:16px;font-weight:700;color:var(--accent);
   box-shadow:0 3px 12px rgba(0,0,0,.25);pointer-events:auto}
 #pcalc .pc-panel{width:230px;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px 14px;

@@ -626,7 +626,9 @@ def eps_deadline(year, season):
             4: date(year + 1, 3, 31)}[season]
 
 
-def update_revenue(con, log=print):
+def update_revenue(con, log=print, budget=None):
+    """budget：最多花幾秒（收盤自動更新用，網站連不上時不要拖住整個流程；沒抓完的下次會接著抓）。"""
+    t0 = time.time()
     today = date.today()
     tint = today_int()
     y, m = START_YEAR, 1
@@ -640,6 +642,9 @@ def update_revenue(con, log=print):
             lg = db.log_get(con, key)
             if lg and lg[2]:
                 continue
+            if budget and time.time() - t0 > budget:
+                log("  [警告] 月營收抓太久，先停，下次更新會接著抓")
+                return total_new, newest
             rows = fetch_revenue(market, y, m)
             time.sleep(MOPS_GAP)
             if rows is None:
@@ -658,8 +663,9 @@ def update_revenue(con, log=print):
     return total_new, newest
 
 
-def update_eps(con, log=print):
-    """抓損益表（EPS、三率、業外）與資產負債表（每股淨值）。"""
+def update_eps(con, log=print, budget=None):
+    """抓損益表（EPS、三率、業外）與資產負債表（每股淨值）。budget 同 update_revenue。"""
+    t0 = time.time()
     today = date.today()
     tint = today_int()
     total_new = 0
@@ -674,6 +680,9 @@ def update_eps(con, log=print):
                     lg = db.log_get(con, key)
                     if lg and lg[2]:
                         continue
+                    if budget and time.time() - t0 > budget:
+                        log("  [警告] 季報抓太久，先停，下次更新會接著抓")
+                        return total_new
                     m = fetch_statement(kind, market, y, s)
                     time.sleep(MOPS_GAP)
                     if m is None:
@@ -758,6 +767,15 @@ def update_prices_full(con, log=print, codes=None):
         db.log_put(con, "ohlc:seeded", today_int(), 0, True)
     con.commit()
     log(f"  股價更新完成：{done - fail} 檔成功，{fail} 檔無資料，新增 {resplit} 筆股票股利／分割紀錄")
+
+
+def update_new_prices(con, log=print, max_n=40):
+    """新掛牌（有營收、還沒有任何股價）的公司：抓整段股價歷史。快速更新只會在既有歷史後面加一天。"""
+    have = {c for (c,) in con.execute("SELECT code FROM price")}
+    new = [c for c, _ in active_stocks(con) if c not in have][:max_n]
+    if new:
+        log(f"  新掛牌 {len(new)} 檔，抓股價歷史")
+        update_prices_full(con, log, codes=set(new))
 
 
 def update_prices_quick(con, log=print):
