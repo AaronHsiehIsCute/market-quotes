@@ -119,8 +119,18 @@ function syncThemeSwitch(){
   const d = isDark();
   b.setAttribute('aria-checked', String(d));
   b.title = d ? '切換為明亮模式' : '切換為深色模式';
-  b.querySelector('.knob').textContent = d ? '☾' : '☀';
 }
+// 圖表共用：滑鼠滾輪留給頁面捲動，按住 Ctrl 再滾才縮放；觸控單指也留給頁面，雙指縮放
+const TOUCHED = matchMedia('(pointer: coarse)').matches;
+const ZOOM = {type: 'inside', zoomOnMouseWheel: 'ctrl', moveOnMouseWheel: false, ...(TOUCHED ? {moveOnMouseMove: false, preventDefaultMouseMove: false} : {})};
+const numFont = () => css('--f-num') || 'sans-serif';
+const upDn = v => v > 0 ? 'up' : v < 0 ? 'down' : '';
+const spc = (v, n = 1) => v == null ? '–' : `${v > 0 ? '+' : ''}${(v * 100).toFixed(n)}%`;
+// 估值尺：滑塊＝目前在近 5 年每日本益比中的位置（左便宜、右貴），細線＝中位數
+const ruler = (pct, tip = '') => pct == null ? '<span class="mut">–</span>'
+  : `<span class="rl" title="${tip || `5 年位階 ${pct.toFixed(0)}%（0% 最便宜，100% 最貴）；細線是中位數`}"><i></i><b style="left:${Math.max(2, Math.min(98, pct))}%"></b></span>`;
+const pxBlock = (px, diff, prev) => `<b>${px >= 10000 ? px.toLocaleString(undefined, {minimumFractionDigits: 2}) : num(px)}</b>` + (diff == null ? ''
+  : `<span>${diff > 0 ? '▲' : diff < 0 ? '▼' : ''} ${Math.abs(diff).toFixed(2)} (${diff > 0 ? '+' : ''}${(diff / prev * 100).toFixed(2)}%)</span>`);
 
 function seg(id, cb){
   $(id).addEventListener('click', e => {
@@ -131,36 +141,43 @@ function seg(id, cb){
 }
 async function loadStatus(){
   const s = await (await fetch('/api/status')).json();
-  const q = s.eps_q ? `${s.eps_q[0]}Q${s.eps_q[1]}（${s.eps_q[2]} 家已公布）` : '–';
-  const m = s.market;
-  // 大盤濾網：跌破年線時回測建議只持有半倉（不影響選股）
-  const mk = !m ? '' : m.above
-    ? `｜大盤：年線之上 <span class="up">+${(m.dist * 100).toFixed(1)}%</span>`
-    : `｜<b class="down" title="加權指數低於 240 日均線。回測中這段期間只持有半倉，最大回檔約減半">大盤：跌破年線 ${(m.dist * 100).toFixed(1)}%，宜降低持股</b>`;
-  $('#status').innerHTML = `最新月營收 ${s.rev_month ? ymstr(s.rev_month) : '–'}（${s.rev_count} 家已公布）｜最新季報 ${q}｜股價至 ${s.price_date ? dstr(s.price_date) : '–'}${mk}`;
+  const q = s.eps_q ? `${s.eps_q[0]}Q${s.eps_q[1]}` : '–';
+  $('#status').innerHTML = `股價 ${s.price_date ? dstr(s.price_date).slice(5) : '–'}・營收 ${s.rev_month ? ymstr(s.rev_month) : '–'}・季報 ${q}`;
+  $('#status').title = `最新月營收 ${s.rev_count} 家已公布；最新季報 ${s.eps_q ? s.eps_q[2] : '–'} 家已公布`;
   PRICE_DATE = s.price_date || 0;
   liveTag();
 }
 
-const NAV = [['/cheap', '成長估值篩選'], ['/screen', '本益比篩選'], ['/chips', '法人動向'], ['/stock', '個股總覽']];   // 回測驗證不放選單：從清單頁最底下連過去
+const NAV = [['/cheap', '選股'], ['/chips', '法人'], ['/stock', '個股']];   // 回測驗證不放選單：從選股頁「怎麼選出來的」連過去
 function renderHeader(active){
-  document.body.insertAdjacentHTML('afterbegin', `<header>
-    <h1>即時本益比系統</h1>
-    <nav>${NAV.map(([h, t]) => `<a href="${h}" class="${h === active ? 'on' : ''}">${t}</a>`).join('')}</nav>
-    <div id="status">載入中…</div>
-    <form id="search"><button type="button" id="themesw" class="themesw" role="switch" aria-label="深色模式">
-      <span class="ico sun">☀</span><span class="ico moon">☾</span><span class="knob"></span></button>
-      <span class="qwrap"><input id="q" placeholder="代號或名稱，例如 2317" size="18" autocomplete="off"
+  const links = NAV.map(([h, t]) => `<a href="${h}" class="${h === active ? 'on' : ''}">${t}</a>`).join('');
+  document.body.insertAdjacentHTML('afterbegin', `<header id="hdr">
+    <div class="top"><a class="brand" href="/cheap">即時本益比</a><nav>${links}</nav><span class="sp"></span>
+      <form id="search"><span class="qwrap"><input id="q" placeholder="代號或名稱${TOUCHED ? '' : '　按 / 搜尋'}" autocomplete="off" aria-label="查個股"
         role="combobox" aria-autocomplete="list" aria-controls="qsug" aria-expanded="false">
-        <div id="qsug" role="listbox" class="hide"></div></span><button>查個股</button></form>
-    <div id="acctHdr" class="acct-hdr"></div>
-  </header>`);
+        <div id="qsug" role="listbox" class="hide"></div></span></form>
+      <button type="button" id="themesw" role="switch" aria-label="深色模式">◐</button>
+      <div id="acctHdr" class="acct-hdr"></div></div>
+    <div id="mk"><button class="c" data-ix="TWII" title="看加權指數 K 線與 AI 合理價"><b>加權</b></button><button class="c" data-ix="TWOII" title="看櫃買指數 K 線"><b>櫃買</b></button>
+      <span class="c" id="mkAi"></span><span class="c" id="mkMa"></span><span class="c" id="mkVol"></span><span class="c mut" id="status">載入中…</span></div>
+  </header><nav id="bn">${links}</nav>`);
   syncThemeSwitch();
   $('#themesw').addEventListener('click', () => setTheme(isDark() ? 'light' : 'dark'));
   DARK_MQ.addEventListener('change', syncThemeSwitch);
+  // 點大盤條的指數：選股頁直接換圖，其他頁帶過去
+  $('#mk').addEventListener('click', e => {
+    const b = e.target.closest('[data-ix]'); if(!b) return;
+    if(active === '/cheap') dispatchEvent(new CustomEvent('pickindex', {detail: b.dataset.ix}));
+    else location.href = '/cheap#' + b.dataset.ix;
+  });
+  addEventListener('keydown', e => {
+    if(e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    e.preventDefault(); $('#q').focus();
+  });
   searchBox();
   loadStatus();
   pctCalc();
+  mktLoad();
   if(IS_STATIC) accountHeader();
 }
 // 右上角帳號（雲端版）：沒登入顯示 Google 登入按鈕；登入後顯示帳號與登出。登入、登出後重新整理，各頁的自選一起換
@@ -174,7 +191,7 @@ async function accountHeader(){
   } else if(w.login){
     el.innerHTML = '<span id="hdrIn" title="用 Google 帳號登入後，自選清單跟著帳號走，電腦、手機同一份"></span>';
     googleButton($('#hdrIn'), w.login, () => location.reload(), m => { el.innerHTML = `<span class="mut">${esc(m)}</span>`; },
-      {size: 'small', text: 'signin'});
+      {size: 'medium', text: 'signin'});
   }
 }
 // ---- 財報公布日標記（像 TradingView 的 E）：K 線、河流圖底下一排小方塊 ----
@@ -286,10 +303,11 @@ function pctCalc(){
   box.addEventListener('keydown', e => { if(e.key === 'Escape'){ open(false); e.stopPropagation(); } });
   try { const s = JSON.parse(localStorage.getItem('pcalc')); if(s){ A.value = s[0] || ''; B.value = s[1] || ''; B.dispatchEvent(new Event('input')); } } catch(e) {}
 }
-// 個股一律開在新分頁，清單頁保持原位
-function openStock(code){
-  if(location.pathname === '/stock'){ location.hash = code; }
-  else window.open('/stock#' + code, '_blank');
+// 開個股頁：同一個分頁，按上一頁回到清單原來的位置；要另開分頁就 Ctrl＋點一下
+function openStock(code, e){
+  if(e && (e.ctrlKey || e.metaKey || e.button === 1)) window.open('/stock#' + code, '_blank');
+  else if(location.pathname === '/stock'){ location.hash = code; scrollTo(0, 0); }
+  else location.href = '/stock#' + code;
 }
 function sortRows(rows, key, dir, textKeys = ['code', 'name', 'industry']){
   return rows.sort((a, b) => {
@@ -352,9 +370,19 @@ function mergeLive(raw, q, extra = []){
   raw.liveT = q.t; raw.liveVT = q.vt;
   return true;
 }
+// 個股資料（/api/stock）疊上即時價：每日陣列（推估 EPS 等）都跟著延長一格
+function mergeStock(cur, q){
+  const N = cur.dates.length, own = ['dates', 'close', 'open', 'high', 'low', 'vol'];
+  const extra = Object.keys(cur).filter(k => !own.includes(k) && Array.isArray(cur[k]) && cur[k].length === N).map(k => cur[k]);
+  const R = {d: cur.dates, c: cur.close, o: cur.open, h: cur.high, l: cur.low, v: cur.vol, liveD: cur.liveD};
+  if(!mergeLive(R, q, extra)) return false;
+  cur.liveD = R.liveD; cur.liveT = R.liveT;
+  return true;
+}
+const kRaw = cur => ({key: cur.code, d: cur.dates, o: cur.open, h: cur.high, l: cur.low, c: cur.close, v: cur.vol, reports: cur.reports,
+                      liveD: cur.liveD, liveT: cur.liveT});
 
-// ---- 大盤 K 線（成長估值篩選、本益比篩選頁頂端）----
-// 用和個股頁相同的 K 線元件（kchart.js）：日／週／月 K、均線、成交量分布、畫線、測量；可切換加權指數／櫃買指數。
+// ---- 大盤 ----
 // 成交金額和近 20 個交易日平均比。盤中：用近 20 日「到這個時刻通常已成交幾成」（pace，見 pe/volpace.py）換算成預估全日量
 // 門檻取自近半年的分布；09:15 前誤差太大不顯示，10:00 前標「初估」
 const VOL_LEVELS = [[1.3, '爆量'], [1.1, '出量'], [0.9, '正常'], [0.75, '偏少'], [0, '量縮']], VOL_FROM = 91500;
@@ -366,36 +394,100 @@ function paceFrac(P, vt){       // vt = HHMMSS
   if(P.t[k] >= 1325) return P.frac[k];        // 13:25 起集合競價，13:30 才一次成交
   return P.frac[k] + (P.frac[k + 1] - P.frac[k]) * (m - min(P.t[k])) / (min(P.t[k + 1]) - min(P.t[k]));
 }
-function volNote(raw, i, live){
+function volInfo(raw, i, live){
   const b = raw.v.slice(Math.max(0, i - 20), i).filter(x => x > 0), v = raw.v[i];
-  if(b.length < 15 || !(v > 0)) return '';
+  if(b.length < 15 || !(v > 0)) return null;
   const avg = b.reduce((a, x) => a + x, 0) / b.length;
   let r = v / avg, est = null;
   if(live && raw.liveVT < 133000){
-    if(!raw.pace || raw.liveVT < VOL_FROM) return '';
+    if(!raw.pace || raw.liveVT < VOL_FROM) return null;
     r = v / paceFrac(raw.pace, raw.liveVT) / raw.pace.avg; est = r * avg;
   } else if(live && raw.pace) r = v / raw.pace.avg;
-  const lab = VOL_LEVELS.find(x => r >= x[0])[1], p = `${Math.round(r * 100)}%`;
-  const tip = est ? '照近 20 個交易日的盤中節奏，用目前的累積成交金額估今天全日量，約每 5 分鐘更新' : '和前 20 個交易日的平均成交金額比';
-  return ` <span class="tag" title="${tip}">${est ? `${raw.liveVT < 100000 ? '初估' : '預估'}全日 ${Math.round(est).toLocaleString()} 億，` : ''}月均量的 ${p}・${lab}</span>`;
+  return {r, est, v, lab: VOL_LEVELS.find(x => r >= x[0])[1], pre: est && raw.liveVT < 100000 ? '初估' : '預估',
+    tip: est ? '照近 20 個交易日的盤中節奏，用目前的累積成交金額估今天全日量，約每 5 分鐘更新' : '和前 20 個交易日的平均成交金額比'};
 }
-function indexCard(sel){
-  const box = $(sel); if(!box) return;
-  if(typeof KChart === 'undefined' || typeof echarts === 'undefined'){ box.innerHTML = '<p class="mut">K 線元件沒有載入成功（可能剛好在伺服器重啟），請重新整理頁面</p>'; return; }
-  box.classList.add('kidx');
-  let which = 'TWII';
-  try { which = localStorage.getItem('idx') || 'TWII'; } catch(e) {}
-  const kc = new KChart(box, {
-    lead: '<span class="seg idx-seg"><button data-v="TWII">加權指數</button><button data-v="TWOII">櫃買指數</button></span>',
-    note: '量為成交金額；紅漲綠跌；點選線條或測量可單獨刪除',
-    volNote, volUnit: '億元', volLabel: '成交金額', volAxis: v => v.toLocaleString()});
-  const segEl = box.querySelector('.idx-seg'), cache = {};
+function volNote(raw, i, live){
+  const V = volInfo(raw, i, live); if(!V) return '';
+  return ` <span class="tag" title="${V.tip}">${V.est ? `${V.pre}全日 ${Math.round(V.est).toLocaleString()} 億，` : ''}月均量的 ${Math.round(V.r * 100)}%・${V.lab}</span>`;
+}
+// 大盤資料（加權、櫃買、AI 合理價）與即時價只有一份：頁首的大盤條和選股頁的大盤圖共用
+const MKT = {raw: {}, ai: null, aiNow: null, live: null, p: null, subs: []};
+function mktLoad(){
+  return MKT.p || (MKT.p = (async () => {
+    const get = u => fetch(u).then(r => r.ok ? r.json() : null).catch(() => null);
+    const [a, b, ai] = await Promise.all([get('/api/index/TWII'), get('/api/index/TWOII'), get('/api/ailine')]);
+    for(const [v, p] of [['TWII', a], ['TWOII', b]])
+      if(p && p.d) MKT.raw[v] = {key: '^' + v, d: p.d, o: p.o, h: p.h, l: p.l, c: p.c, v: p.v, pace: p.pace};
+    MKT.ai = ai && ai.latest ? ai : null;
+    if(MKT.raw.TWII && MKT.ai) MKT.raw.TWII.ai = MKT.ai;
+    mktStrip();
+    livePoll(() => ['TWII', 'TWOII', 'AI'], j => { MKT.live = j; mktLive(); });
+  })());
+}
+function mktLive(){
+  const ch = {};
+  for(const v of ['TWII', 'TWOII']) if(MKT.raw[v] && mergeLive(MKT.raw[v], MKT.live.q[v])) ch[v] = 1;
+  // 收盤價先進資料庫、成交金額還沒公布時（顯示成 0），先用即時的累積成交金額
+  for(const v of ['TWII', 'TWOII']){
+    const R = MKT.raw[v], q = MKT.live.q[v], n = R ? R.d.length - 1 : -1;
+    if(n >= 0 && q && q.d === R.d[n] && !R.v[n] && q.v > 0){ R.v[n] = q.v; ch[v] = 1; }
+  }
+  if(aiLive()) ch.ai = ch.TWII = 1;
+  mktStrip();
+  MKT.subs.forEach(f => f(ch));
+}
+// 盤中 AI 合理價：用 /api/ailine 的最新係數 × /api/live 的即時國際行情（韓股、日股盤中價，美股等前一晚收盤）
+// 算今天這一點，疊到合理價線最後。資料庫已有今天的定案值（韓日收盤後）就不動。
+function aiLive(){
+  const v = MKT.live && MKT.live.q.AI, A = MKT.ai, m = A && A.model;
+  if(!v || !m || !A.d || (A.latest.d === v.d && !A.latest.provisional)) return false;
+  let z = m.ym;
+  for(let k = 0; k < m.syms.length; k++){
+    const x = v.x[m.syms[k]]; if(x == null || !(x > 0 || !m.lg[k])) return false;
+    z += ((m.lg[k] ? Math.log(x) : x) - m.mu[k]) / m.s[k] * m.b[k];
+  }
+  const r = x => Math.round(x * 10) / 10, f = [r(Math.exp(z)), r(Math.exp(z - m.rs)), r(Math.exp(z + m.rs))];
+  let i = A.d.indexOf(v.d);
+  if(i < 0){ A.d.push(v.d); A.fair.push(f[0]); A.lo.push(f[1]); A.hi.push(f[2]); }
+  else { A.fair[i] = f[0]; A.lo[i] = f[1]; A.hi[i] = f[2]; }
+  const tw = MKT.raw.TWII, n = tw ? tw.d.length - 1 : -1, close = n >= 0 && tw.d[n] === v.d ? tw.c[n] : null;
+  MKT.aiNow = {d: v.d, fair: f[0], live: v.live, provisional: !v.live, t: v.t, open: MKT.live.open,   // 韓日還沒有今天的價格＝暫定
+               gap: close ? close / f[0] - 1 : null};
+  return true;
+}
+function mktStrip(){
+  if(!$('#mk')) return;
+  for(const [v, t] of [['TWII', '加權'], ['TWOII', '櫃買']]){
+    const R = MKT.raw[v]; if(!R || R.c.length < 2) continue;
+    const n = R.c.length - 1, ch = R.c[n] / R.c[n - 1] - 1;
+    $(`#mk [data-ix=${v}]`).innerHTML = `<b>${t}</b><span class="n ${upDn(ch)}">${R.c[n].toLocaleString()}　${spc(ch, 2)}</span>`;
+  }
+  const R = MKT.raw.TWII; if(!R) return;
+  const n = R.c.length - 1, L = MKT.aiNow || (MKT.ai && MKT.ai.latest);
+  if(L){
+    const g = L.gap == null ? R.c[n] / L.fair - 1 : L.gap;
+    $('#mkAi').innerHTML = `AI 合理價 <span class="n">${Math.round(L.fair).toLocaleString()}</span><span class="i2">${g < 0 ? `加權低 <span class="n">${(-g * 100).toFixed(1)}%</span>` : '加權在上方'}</span>`;
+    $('#mkAi').title = `${dstr(L.d)}${L.live ? ` ${L.t}` : L.provisional ? ' 暫定' : ''}；依國際股市、費半、利率、油價、美元、匯率、恐慌指數推出的大盤合理位置`;
+  }
+  if(n >= 240){
+    const m = R.c.slice(n - 239).reduce((a, x) => a + x, 0) / 240, d = R.c[n] / m - 1;
+    $('#mkMa').innerHTML = `年線 <span class="n ${upDn(d)}">${spc(d)}</span>${d < 0 ? '<span class="warn">宜降低持股</span>' : ''}`;
+    $('#mkMa').title = '加權指數和 240 日均線的距離。跌破年線時，回測的作法是只持有半倉';
+  }
+  const lv = R.liveD === R.d[n], V = R.v[n] > 0 ? volInfo(R, n, lv) : null;
+  $('#mkVol').innerHTML = V ? `量能 <span class="n">${Math.round(V.est || V.v).toLocaleString()} 億</span><span class="i2">${V.est ? V.pre + '全日，' : ''}月均 <span class="n">${Math.round(V.r * 100)}%</span>・${V.lab}</span>` : '';
+  if(V) $('#mkVol').title = V.tip;
+}
+// 選股頁右側的大盤圖：和個股相同的 K 線元件；回傳 show(v) 切換指數
+function indexCard(box, head){
+  if(typeof KChart === 'undefined' || typeof echarts === 'undefined'){ box.innerHTML = '<p class="mut">K 線元件沒有載入成功（可能剛好在伺服器重啟），請重新整理頁面</p>'; return () => {}; }
+  let which = 'TWII'; try { which = localStorage.getItem('idx') || 'TWII'; } catch(e) {}
+  const kc = new KChart(box, {volNote, volUnit: '億元', volLabel: '成交金額', volAxis: v => v.toLocaleString()});
   const aiNote = document.createElement('div'); aiNote.className = 'kai-note'; box.appendChild(aiNote);
-  let aiData;
   // AI 合理價（只有加權指數）：一行說明近 20 日合理價的變化由哪些國際因素造成
   function aiLine(A){
-    if(!A || !A.latest){ aiNote.textContent = ''; return; }
-    const L = aiNow || A.latest, c = A.contrib.d20, f = v => (v > 0 ? '+' : '') + Math.round(v).toLocaleString();
+    if(!A){ aiNote.textContent = ''; return; }
+    const L = MKT.aiNow || A.latest, c = A.contrib.d20, f = v => (v > 0 ? '+' : '') + Math.round(v).toLocaleString();
     const top = c.items.filter(x => Math.abs(x[1]) >= Math.max(50, Math.abs(c.fair_chg) * 0.1))
       .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 4).map(x => `${x[0]} ${f(x[1])}`).join('、');
     const g = L.gap == null ? '' : `，加權<b class="${L.gap < 0 ? 'down' : 'up'}">${L.gap < 0 ? '低於' : '高於'} ${Math.abs(L.gap * 100).toFixed(1)}%</b>`;
@@ -406,53 +498,25 @@ function indexCard(sel){
       `AI 合理價 <b>${Math.round(L.fair).toLocaleString()}</b>（${dstr(L.d)}${when}）${g}。` +
       `近 20 日合理價 <b>${f(c.fair_chg)}</b> 點${c.actual_chg == null ? '' : `、實際 <b>${f(c.actual_chg)}</b> 點`}${top ? '：' + top : ''}</span>`;
   }
-  async function load(v){
-    which = v;
-    try { localStorage.setItem('idx', v); } catch(e) {}
-    segEl.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
-    if(!cache[v]){
-      const r = await fetch('/api/index/' + v);
-      if(!r.ok){ box.querySelector('.k-info').textContent = '尚無指數資料，執行一次 update 後就會出現'; return; }
-      const p = await r.json();
-      cache[v] = {key: '^' + v, d: p.d, o: p.o, h: p.h, l: p.l, c: p.c, v: p.v, pace: p.pace};
-      if(v === 'TWII'){
-        if(aiData === undefined) aiData = await fetch('/api/ailine').then(r => r.ok ? r.json() : null).catch(() => null);
-        if(aiData) cache[v].ai = aiData;
-      }
-    }
-    if(which === v){ kc.setData(cache[v]); aiLine(v === 'TWII' ? aiData : null); applyLive(); }
+  function top(){
+    const R = MKT.raw[which]; if(!R) return;
+    const n = R.c.length - 1, d = R.c[n] - R.c[n - 1], live = R.liveD === R.d[n];
+    head.innerHTML = `<div class="t"><h2>${which === 'TWII' ? '加權指數' : '櫃買指數'}</h2><span class="seg"><button data-v="TWII" class="${which === 'TWII' ? 'on' : ''}">加權</button><button data-v="TWOII" class="${which === 'TWOII' ? 'on' : ''}">櫃買</button></span>
+      <span class="mut">${live ? `${LIVE_OPEN ? '盤中' : '今日'} ${R.liveT}` : `收盤 ${dstr(R.d[n])}`}</span></div><div class="px ${upDn(d)}">${pxBlock(R.c[n], d, R.c[n - 1])}</div>`;
   }
-  // 即時價可能比 K 線資料先回來（重新整理時），所以兩邊誰後到都要疊一次
-  let lastLive = null, aiNow = null;
-  function applyLive(){
-    if(!lastLive) return;
-    for(const v of ['TWII', 'TWOII'])
-      if(cache[v] && mergeLive(cache[v], lastLive.q[v]) && which === v) kc.refresh();
-    if(aiLive() && which === 'TWII'){        // 重建合理價對照、保留縮放位置重畫
-      const A = aiData; kc.aiMap = new Map(A.d.map((d, i) => [d, [A.fair[i], A.lo[i], A.hi[i]]])); kc.refresh();
-    }
-    if(which === 'TWII') aiLine(aiData);
+  let drawn = null;
+  async function show(v){
+    if(v){ which = v; try { localStorage.setItem('idx', v); } catch(e) {} }
+    await mktLoad();
+    if(!MKT.raw[which]){ box.querySelector('.k-info').textContent = '尚無指數資料，執行一次 update 後就會出現'; return; }
+    if(drawn !== which){ drawn = which; kc.setData(MKT.raw[which]); }
+    top(); aiLine(which === 'TWII' ? MKT.ai : null);
   }
-  // 盤中 AI 合理價：用 /api/ailine 的最新係數 × /api/live 的即時國際行情（韓股、日股盤中價，美股等前一晚收盤）
-  // 算今天這一點，疊到合理價線最後。資料庫已有今天的定案值（韓日收盤後）就不動。
-  function aiLive(){
-    const v = lastLive && lastLive.q.AI, A = aiData, m = A && A.model;
-    if(!v || !m || !A.d || (A.latest.d === v.d && !A.latest.provisional)) return false;
-    let z = m.ym;
-    for(let k = 0; k < m.syms.length; k++){
-      const x = v.x[m.syms[k]]; if(x == null || !(x > 0 || !m.lg[k])) return false;
-      z += ((m.lg[k] ? Math.log(x) : x) - m.mu[k]) / m.s[k] * m.b[k];
-    }
-    const r = x => Math.round(x * 10) / 10, f = [r(Math.exp(z)), r(Math.exp(z - m.rs)), r(Math.exp(z + m.rs))];
-    let i = A.d.indexOf(v.d);
-    if(i < 0){ A.d.push(v.d); A.fair.push(f[0]); A.lo.push(f[1]); A.hi.push(f[2]); }
-    else { A.fair[i] = f[0]; A.lo[i] = f[1]; A.hi[i] = f[2]; }
-    const tw = cache.TWII, n = tw ? tw.d.length - 1 : -1, close = n >= 0 && tw.d[n] === v.d ? tw.c[n] : null;
-    aiNow = {d: v.d, fair: f[0], live: v.live, provisional: !v.live, t: v.t, open: lastLive.open,   // 韓日還沒有今天的價格＝暫定
-             gap: close ? close / f[0] - 1 : null};
-    return true;
-  }
-  segEl.addEventListener('click', e => { const b = e.target.closest('button'); if(b) load(b.dataset.v); });
-  load(which);
-  livePoll(() => ['TWII', 'TWOII', 'AI'], j => { lastLive = j; applyLive(); });
+  MKT.subs.push(ch => {
+    if(!drawn || !ch[which]) return;
+    if(ch.ai && which === 'TWII'){ const A = MKT.ai; kc.aiMap = new Map(A.d.map((d, i) => [d, [A.fair[i], A.lo[i], A.hi[i]]])); }
+    kc.refresh(); top(); aiLine(which === 'TWII' ? MKT.ai : null);
+  });
+  head.addEventListener('click', e => { const b = e.target.closest('[data-v]'); if(b) show(b.dataset.v); });
+  return show;
 }

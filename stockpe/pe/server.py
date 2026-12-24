@@ -9,11 +9,11 @@ from . import ailine, calc, cheap, chips, db, flowcast, live, rules, volpace, wa
 
 WEB = db.ROOT / "web"
 LOCK = threading.Lock()      # 重算很吃 CPU，同時間只跑一份
-PAGES = {"/": "cheap.html", "/cheap": "cheap.html", "/screen": "screen.html",
+PAGES = {"/": "cheap.html", "/cheap": "cheap.html", "/screen": "cheap.html",      # 舊網址：選股頁的「自訂條件」
          "/stock": "stock.html", "/backtest": "backtest.html", "/chips": "chips.html",
          "/privacy": "privacy.html"}
 STATIC = {"/common.css": "text/css; charset=utf-8", "/common.js": "application/javascript; charset=utf-8",
-          "/kchart.js": "application/javascript; charset=utf-8"}
+          "/kchart.js": "application/javascript; charset=utf-8", "/river.js": "application/javascript; charset=utf-8"}
 
 
 class Handler(BaseHTTPRequestHandler):

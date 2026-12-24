@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>法人動向｜即時本益比系統</title>
+<title>法人｜即時本益比系統</title>
 <link rel="stylesheet" href="/common.css">
 <script>try{var t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <style>
-#tbl td{white-space:nowrap}
-.filters .seg button{padding:5px 10px}
-#rot .ctl .seg button{padding:4px 10px}
+main{max-width:1680px;padding:0 0 40px} .grid{padding:8px}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:7px 16px;border-bottom:1px solid var(--line);background:var(--surface)}
+#wrap{max-height:760px} #tbl td.nmc{min-width:120px}
 #rotSvg{width:100%;display:block;user-select:none}
 #rotSvg text{font-size:12px;fill:var(--ink2)}
-#rotSvg .qt{font-size:15px;font-weight:600;letter-spacing:.5px}
+#rotSvg .qt{font-size:14px;font-weight:600}
 #rotSvg .qs{font-size:11.5px;fill:var(--muted)}
 #rotSvg .ax{font-size:11.5px;fill:var(--muted)}
 #rotSvg .lb{font-size:12.5px;fill:var(--ink);font-weight:500;paint-order:stroke;stroke:var(--surface);stroke-width:3.5px;stroke-linejoin:round;stroke-opacity:.9}
@@ -23,93 +23,83 @@
 #rotSvg .pulse{transform-box:fill-box;transform-origin:center;animation:rpulse 2.2s ease-out infinite}
 @keyframes rpulse{0%{opacity:.8;transform:scale(1)}100%{opacity:0;transform:scale(1.45)}}
 @media (prefers-reduced-motion:reduce){#rotSvg .pulse{animation:none;opacity:0}}
-.rlg{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px;color:var(--ink2);margin:2px 0 4px}
+.rlg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--ink2);margin:8px 0 0}
 .rlg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px}
 #rDay{flex:1;min-width:120px}
 .tag.hot{background:color-mix(in srgb,var(--up) 14%,transparent);color:var(--up)}
 #rot{position:relative}
 #rotSvg .wm{font-weight:700;letter-spacing:2px;pointer-events:none}
-#rTip{position:absolute;z-index:5;pointer-events:none;min-width:190px;max-width:260px;padding:9px 12px;border-radius:10px;
+#rTip{position:absolute;z-index:5;pointer-events:none;min-width:190px;max-width:260px;padding:9px 12px;border-radius:6px;
   background:color-mix(in srgb,var(--surface) 94%,transparent);border:1px solid var(--line);
   box-shadow:0 6px 24px rgba(0,0,0,.28);backdrop-filter:blur(6px);font-size:12.5px;line-height:1.55;color:var(--ink2);
   opacity:0;transform:translateY(4px);transition:opacity .12s,transform .12s}
 #rTip.show{opacity:1;transform:none}
-#rTip .hd{display:flex;align-items:baseline;gap:6px;margin-bottom:4px}
+#rTip .hd{background:none;border:0;padding:0;display:flex;align-items:baseline;gap:6px;margin-bottom:4px}
 #rTip .hd b{color:var(--ink);font-size:14px}
 #rTip .kv{display:flex;justify-content:space-between;gap:14px}
 #rTip .kv span:last-child{font-variant-numeric:tabular-nums;color:var(--ink)}
 #rTip .kv span.up{color:var(--up)} #rTip .kv span.down{color:var(--down)} #rTip .kv span.mut{color:var(--muted)}
 #rTip .tags{margin-top:5px}
-.rlg .grad{display:inline-block;width:34px;height:10px;border-radius:5px;margin-right:4px;vertical-align:-1px;
-  background:linear-gradient(90deg,color-mix(in srgb,var(--up) 42%,color-mix(in srgb,var(--surface) 65%,var(--muted))),var(--up))}
 /* 動向預報 */
 #rotSvg .fc{pointer-events:none;transition:opacity .15s}
-#rotSvg.hov .fc:not(.on){opacity:.08} #rotSvg .fc.on{opacity:1}
-#fc{border-top:1px solid var(--line);margin-top:10px;padding-top:12px}
-.fcl{display:grid;grid-template-columns:1fr 1fr;gap:6px 28px;margin:8px 0 12px}
-.fcl h4{margin:0 0 6px;font-size:13.5px;font-weight:600}
-.fcl a{display:grid;grid-template-columns:7em 1fr 3em;gap:10px;align-items:center;padding:3px 6px;border-radius:6px;color:var(--ink);text-decoration:none;font-size:13.5px;cursor:pointer}
+#rotSvg.hov .fc:not(.on){opacity:.06} #rotSvg .fc.on{opacity:1}
+.fcl{display:grid;grid-template-columns:1fr 1fr;gap:6px 20px;margin:0}
+.fcl h4{margin:0 0 4px 6px;font-size:13px;font-weight:600}
+.fcl a{display:grid;grid-template-columns:6.5em 1fr 2.6em;gap:10px;align-items:center;height:27px;padding:0 6px;border-radius:4px;color:var(--ink);text-decoration:none;cursor:pointer}
 .fcl a:hover{background:var(--row)}
 .fcl a span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.fcl .bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden} .fcl .bar i{display:block;height:100%;border-radius:3px}
-.fcl .pc{text-align:right;font-variant-numeric:tabular-nums}
-#fcScore{font-size:12.5px;border-collapse:separate;border-spacing:3px} #fcScore td,#fcScore th{padding:3px 6px;text-align:center;border:0;white-space:nowrap;font-variant-numeric:tabular-nums}
+.fcl .pb{height:4px;border-radius:3px;background:var(--line);overflow:hidden} .fcl .pb i{display:block;height:100%;border-radius:3px}
+.fcl .pc{text-align:right;font-family:var(--f-num);font-variant-numeric:tabular-nums}
+#fcScore{font-size:12px;border-collapse:separate;border-spacing:2px} #fcScore td,#fcScore th{padding:3px 2px;text-align:center;border:0;white-space:nowrap;font-variant-numeric:tabular-nums}
 #fcScore th{font-weight:400;color:var(--muted)} #fcScore td:first-child,#fcScore th:first-child{text-align:left;color:var(--ink2)}
-#fcScore td.c{border-radius:5px;min-width:38px} #fcScore td.avg{font-weight:600;color:var(--ink)}
+#fcScore td.c{border-radius:5px;min-width:28px} #fcScore td.avg{font-weight:600;color:var(--ink)}
 @media (max-width:600px){.fcl{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
-<main class="wide">
-  <div class="card" id="rot">
-    <div class="ctl">
-      <b style="color:var(--ink)">法人輪動</b>
-      <span class="seg" id="rObj"><button data-v="ind" class="on">產業</button><button data-v="stk">個股</button></span>
-      <span class="seg" id="rWho"><button data-v="total" class="on">外資＋投信</button><button data-v="trust">投信</button><button data-v="foreign">外資</button></span>
-      <span class="seg" id="rScope" style="display:none"><button data-v="top" class="on">成交值前 50</button><button data-v="hot">續買機率高</button><button data-v="pass">入選</button><button data-v="watch">自選</button></span>
-      <label id="rFcL" class="hide" title="虛線箭頭：模型猜 5 個交易日後會走到的位置"><input type="checkbox" id="rFc" checked> 預報箭頭</label>
-      <span class="mut" id="rInd"></span>
+<main>
+  <div class="bar"><span class="seg" id="rWho"><button data-v="total" class="on">外資＋投信</button><button data-v="trust">投信</button><button data-v="foreign">外資</button></span><span class="mut" id="fcSub"></span></div>
+  <div class="grid">
+    <div class="card c7" id="rot">
+      <div class="ctl"><h3>資金輪動</h3>
+        <span class="seg" id="rObj"><button data-v="ind" class="on">產業</button><button data-v="stk">個股</button></span>
+        <span class="seg" id="rScope" style="display:none"><button data-v="top" class="on">成交值前 50</button><button data-v="hot">續買機率高</button><button data-v="pass">入選</button><button data-v="watch">自選</button></span>
+        <span id="rInd"></span><span class="sp"></span>
+        <label id="rFcL" class="hide" title="虛線箭頭：模型猜 5 個交易日後會走到的位置"><input type="checkbox" id="rFc" checked> 預報箭頭</label>
+      </div>
+      <div class="ctl" id="rCtl"><span class="seg">
+          <button id="rPlay" title="播放／暫停；暫停後再按會從目前這天接著播">▶ 播放</button><button id="rRestart" title="從 20 個交易日前重新播放">⟲ 重播</button>
+          <button id="rPrev" title="上一個交易日（鍵盤 ←）">◀</button><button id="rNext" title="下一個交易日（鍵盤 →）">▶|</button></span>
+        <input type="range" id="rDay" min="0" max="19" step="1" value="19" aria-label="日期">
+        <span id="rDate" class="mut n" style="min-width:76px"></span></div>
+      <svg id="rotSvg" role="img" aria-label="法人輪動四象限"></svg>
+      <div id="rTip"></div>
+      <div class="rlg"><span><i style="background:var(--up)"></i>買超</span><span><i style="background:var(--down)"></i>賣超</span><span><i style="border:2px solid var(--up)"></i>買超在減速</span>
+        <span><i style="border:2px solid var(--accent)"></i>續買機率高</span><span>實線＝近 5 日軌跡</span><span>虛線箭頭＝預報 5 日後</span><span>虛線圈＝預報位置幾乎不變</span></div>
+      <details class="note"><summary>怎麼看這張圖</summary><p class="note">橫軸：近 20 日買賣超占成交量（產業以成交值加權）；縱軸：近 5 日減近 20 日，往上代表最近買得更多。泡泡大小是近 20 日日均成交值，顏色越深力道越強；貼在邊上的點代表超出圖的範圍，箭頭只表示方向。
+        「續買機率高」＝外資＋投信買超力道在成交值前 600 檔中明顯偏高、最近仍在加速，而且投信同步買超。左上「回補中」是賣超在收斂，還沒轉成買超。點產業看該產業個股，點個股開啟該股。</p></details>
     </div>
-    <div class="ctl">
-      <span class="seg" id="rCtl">
-        <button id="rRestart" title="從 20 個交易日前重新播放">⟲ 重播</button>
-        <button id="rPrev" title="上一個交易日（鍵盤 ←）">◀</button>
-        <button id="rPlay" title="播放／暫停；暫停後再按會從目前這天接著播">▶ 播放</button>
-        <button id="rNext" title="下一個交易日（鍵盤 →）">▶|</button>
-      </span>
-      <input type="range" id="rDay" min="0" max="19" step="1" value="19">
-      <span id="rDate" class="mut" style="min-width:76px"></span>
+    <div class="card c5" id="fc"><h3>動向預報：未來 5 個交易日</h3>
+      <div id="fcBody" class="hide"><div class="fcl" id="fcLists"></div>
+        <h3 style="margin-top:16px">每週對答案</h3>
+        <div class="tablewrap"><table id="fcScore"></table></div>
+        <details class="note"><summary>怎麼猜、怎麼計分</summary><p class="note">模型從 2021 年以來的法人買賣、股價與融資學出來，猜成交值前 600 檔裡近 20 日買超的個股，接下來 5 個交易日合計會繼續買、還是轉為賣超。
+          每週最後一個交易日的名單會記下來，5 個交易日後自動對答案；「隨便挑」是同一批個股全部拿來猜的命中率（產業方向那列是不用模型、只照近 20 日平均推的命中率）。</p></details></div>
+      <p class="mut" id="fcNone">預報計算中…</p>
     </div>
-    <div class="rlg"><span><i style="background:var(--up)"></i>買超</span><span><i style="background:var(--down)"></i>賣超</span>
-      <span><i style="border:2px solid var(--up)"></i>空心＝買超在減速</span><span><i style="border:2px solid var(--accent)"></i>外圈＝續買機率高</span><span><i class="grad"></i>顏色越深＝力道越強</span>
-      <span class="mut">泡泡大小＝近 20 日日均成交值；線＝近 5 日軌跡；虛線箭頭＝預報 5 日後的位置</span></div>
-    <svg id="rotSvg" role="img" aria-label="法人輪動四象限"></svg>
-    <div id="rTip"></div>
-    <p class="note">橫軸：近 20 日買賣超占成交量（產業以成交值加權）；縱軸：近 5 日減近 20 日，往上代表最近買得更多。
-      「續買機率高」＝外資＋投信買超力道在成交值前 600 檔中明顯偏高、最近仍在加速，而且投信同步買超；這類股票之後 20 日多半仍會被續買，但不代表股價會漲。
-      左上「回補中」只是賣超在收斂，不代表接下來會買。點產業看該產業個股，點個股開啟個股總覽。</p>
-    <div id="fc" class="hide">
-      <div class="ctl"><b style="color:var(--ink)">動向預報</b><span class="mut" id="fcSub"></span></div>
-      <div class="fcl" id="fcLists"></div>
-      <div class="tablewrap"><table id="fcScore"></table></div>
-      <p class="note">模型從 2021 年以來的法人買賣、股價與融資學出來，猜成交值前 600 檔裡近 20 日買超的個股，接下來 5 個交易日合計會繼續買、還是轉為賣超。
-        每週最後一個交易日的名單會記下來，5 個交易日後自動對答案；「隨便挑」是同一批個股全部拿來猜的命中率（箭頭那列是不用模型、只照近 20 日平均推的命中率）。猜的是法人動作，不是股價。</p>
+    <div class="card c12"><div class="ctl"><h3>買賣超排行</h3>
+        <span class="seg" id="sDays"><button data-v="1" class="on">1 日</button><button data-v="5">5 日</button><button data-v="20">20 日</button></span>
+        <span class="seg" id="sWho"><button data-v="total" class="on">合計</button><button data-v="foreign">外資</button><button data-v="trust">投信</button><button data-v="dealer">自營商</button></span>
+        <span class="seg" id="sDir"><button data-v="buy" class="on">買超</button><button data-v="sell">賣超</button></span>
+        <span class="seg" id="sBy"><button data-v="lots" class="on" title="依張數排序">張數</button><button data-v="pct" title="買賣超張數 ÷ 同期成交量，越大代表法人力道相對越強">占成交量</button></span>
+        <span class="seg" id="sScope"><button data-v="all" class="on">全部</button><button data-v="pass">入選</button><button data-v="mom">成長動能</button><button data-v="watch">自選</button></span>
+        <label title="近 20 日平均成交值不到 2,000 萬"><input type="checkbox" id="fLiq" checked> 排除成交值過低</label>
+        <input type="search" id="fQ" placeholder="代號、名稱或產業" size="14" title="輸入後列出所有符合的個股（買超、賣超都列，不受方向、成交值與前 100 名限制）；Esc 清除">
+        <span class="sp"></span><span class="mut" id="count"></span></div>
+      <div class="tablewrap" id="wrap"><div class="loading" id="loading"><div class="spinner"></div><div>計算法人買賣超中…</div></div>
+        <table id="tbl"><thead></thead><tbody></tbody></table></div>
+      <p class="note">單位：張。占成交量＝期間買賣超合計 ÷ 同期成交量。連買、連賣＝到最新一天為止連續買超或賣超的天數。</p>
     </div>
-  </div>
-  <div class="card filters">
-    <label>期間 <span class="seg" id="sDays"><button data-v="1" class="on">1 日</button><button data-v="5">5 日</button><button data-v="20">20 日</button></span></label>
-    <label>法人 <span class="seg" id="sWho"><button data-v="total" class="on">合計</button><button data-v="foreign">外資</button><button data-v="trust">投信</button><button data-v="dealer">自營商</button></span></label>
-    <label>方向 <span class="seg" id="sDir"><button data-v="buy" class="on">買超</button><button data-v="sell">賣超</button></span></label>
-    <label>依 <span class="seg" id="sBy"><button data-v="lots" class="on">張數</button><button data-v="pct" title="買賣超張數 ÷ 同期成交量，越大代表法人力道相對越強">占成交量</button></span></label>
-    <label>範圍 <span class="seg" id="sScope"><button data-v="all" class="on">全部</button><button data-v="pass">入選</button><button data-v="mom">成長動能</button><button data-v="watch">自選</button></span></label>
-    <label><input type="checkbox" id="fLiq" checked> 排除成交值過低</label>
-    <label>搜尋 <input type="search" id="fQ" placeholder="代號、名稱或產業" size="16" title="輸入後列出所有符合的個股（買超、賣超都列，不受方向、成交值與前 100 名限制）；Esc 清除"></label>
-    <span class="mut" id="count"></span>
-  </div>
-  <div class="card">
-    <div class="tablewrap" id="wrap"><div class="loading" id="loading"><div class="spinner"></div><div>計算法人買賣超中…</div></div>
-      <table id="tbl"><thead></thead><tbody></tbody></table></div>
-    <p class="note">單位：張。占成交量＝期間買賣超合計 ÷ 同期成交量。連續＝到最新一天為止連續買超（＋）或賣超（－）的天數。成交值過低＝近 20 日平均成交值不到 2,000 萬。點任一列開啟該股。</p>
   </div>
 </main>
 <script src="/common.js"></script>
@@ -120,7 +110,7 @@ const NAME = {total: '三大法人合計', foreign: '外資', trust: '投信', d
 const L = v => v == null ? '<span class="mut">–</span>' : `<span class="${v > 0 ? 'up' : v < 0 ? 'down' : ''}">${v > 0 ? '+' : ''}${v.toLocaleString()}</span>`;
 const P = v => v == null ? '<span class="mut">–</span>' : `<span class="${v > 0 ? 'up' : v < 0 ? 'down' : ''}">${v > 0 ? '+' : ''}${(v * 100).toFixed(1)}%</span>`;
 const S = v => !v ? '<span class="mut">–</span>' : `<span class="${v > 0 ? 'up' : 'down'}">${v > 0 ? '連買' : '連賣'} ${Math.abs(v)}</span>`;
-const HOT = '<span class="tag hot" title="法人買超力道偏高且加速、投信同步買超；之後多半仍被續買，不代表股價會漲">續買機率高</span>';
+const HOT = '<span class="tag hot" title="法人買超力道偏高且加速、投信同步買超；之後多半仍被續買">續買機率高</span>';
 const ST = r => (r.hot ? HOT + ' ' : '') + (r.status === 'pass' ? `<span class="tag good">入選 #${r.rank}</span>` : r.mrank ? '<span class="tag">成長動能</span>' : '');
 function render(){
   const D = data[days]; if(!D) return;
@@ -138,13 +128,12 @@ function render(){
   const ds = D.dates, period = `${ds.length > 1 ? dstr(ds[ds.length - 1]) + ' – ' : ''}${dstr(ds[0])}`;
   $('#count').textContent = q ? `搜尋「${$('#fQ').value.trim()}」：${rows.length} 檔（買超、賣超都列）｜${period}`
     : `${NAME[who]}${dir === 'buy' ? '買超' : '賣超'}前 ${rows.length} 名｜${period}`;
-  $('#tbl thead').innerHTML = '<tr><th>#</th><th>代號</th><th style="text-align:left">名稱</th><th style="text-align:left">產業</th><th>收盤</th><th>期間漲跌</th>' +
+  $('#tbl thead').innerHTML = '<tr><th>#</th><th class="l">名稱</th><th style="text-align:left">產業</th><th>收盤</th><th>期間漲跌</th>' +
     '<th>外資</th><th>投信</th><th>自營商</th><th>合計</th><th>占成交量</th><th>外資連續</th><th>投信連續</th><th>自營商連續</th><th style="text-align:left">本系統</th></tr>';
-  $('#tbl tbody').innerHTML = rows.map((r, i) => `<tr class="click" data-c="${r.code}"><td class="mut">${i + 1}</td><td>${r.code}</td>
-    <td style="text-align:left">${esc(r.name)}</td><td class="mut" style="text-align:left">${esc(r.industry)}</td><td>${num(r.price)}</td><td>${P(r.chg)}</td>
+  $('#tbl tbody').innerHTML = rows.map((r, i) => `<tr class="click" data-c="${r.code}"><td class="mut">${i + 1}</td><td class="l nmc"><span class="nm">${esc(r.name)}</span><span class="cd">${r.code}</span></td><td class="mut" style="text-align:left">${esc(r.industry)}</td><td>${num(r.price)}</td><td>${P(r.chg)}</td>
     <td>${L(r.foreign)}</td><td>${L(r.trust)}</td><td>${L(r.dealer)}</td><td><b>${L(r.total)}</b></td><td>${P(r.pct)}</td>
     <td>${S(r.s_foreign)}</td><td>${S(r.s_trust)}</td><td>${S(r.s_dealer)}</td><td style="text-align:left">${ST(r)}</td></tr>`).join('') ||
-    `<tr><td colspan="15" class="mut" style="text-align:center;padding:28px">${q ? `找不到「${esc($('#fQ').value.trim())}」的法人資料` : '沒有符合條件的個股'}</td></tr>`;
+    `<tr><td colspan="14" class="mut" style="text-align:center;padding:28px">${q ? `找不到「${esc($('#fQ').value.trim())}」的法人資料` : '沒有符合條件的個股'}</td></tr>`;
 }
 async function load(){
   if(!data[days]){
@@ -167,7 +156,7 @@ segv('#sScope', v => { scope = v; render(); });
 $('#fLiq').addEventListener('input', render);
 $('#fQ').addEventListener('input', render);
 $('#fQ').addEventListener('keydown', e => { if(e.key === 'Escape'){ e.target.value = ''; render(); } else if(e.key === 'Enter') e.preventDefault(); });
-$('#tbl').addEventListener('click', e => { const tr = e.target.closest('tr[data-c]'); if(tr) openStock(tr.dataset.c); });
+$('#tbl').addEventListener('click', e => { const tr = e.target.closest('tr[data-c]'); if(tr) openStock(tr.dataset.c, e); });
 fetch('/api/watch').then(r => r.json()).then(w => { watch = new Set(w.items.map(x => x.code)); render(); rotDraw(); });
 
 // ---- 法人輪動四象限 ----
@@ -228,10 +217,10 @@ function fcTip(r){
 }
 function fcRender(){
   if(!FC || !FC.lists) return;
-  $('#fc').classList.remove('hide'); $('#rFcL').classList.remove('hide');
-  $('#fcSub').textContent = `${WHO[rWho]}，未來 5 個交易日｜依 ${dstr(FC.d)} 的資料`;
+  $('#fcBody').classList.remove('hide'); $('#fcNone').classList.add('hide'); $('#rFcL').classList.remove('hide');
+  $('#fcSub').textContent = `資料 ${dstr(FC.d)}，每個交易日晚上更新`;
   const li = (t, k, c) => `<div><h4 style="color:var(--${c})">${t}</h4>` + (FC.lists[rWho][k].map(x =>
-    `<a data-c="${x.code}" title="${x.code}"><span>${esc(x.name)}</span><span class="bar"><i style="width:${Math.round(x.p * 100)}%;background:var(--${c})"></i></span><span class="pc">${Math.round(x.p * 100)}%</span></a>`).join('') || '<span class="mut">–</span>') + '</div>';
+    `<a data-c="${x.code}" title="${x.code}"><span>${esc(x.name)}</span><span class="pb"><i style="width:${Math.round(x.p * 100)}%;background:var(--${c})"></i></span><span class="pc">${Math.round(x.p * 100)}%</span></a>`).join('') || '<span class="mut">–</span>') + '</div>';
   $('#fcLists').innerHTML = li('可能繼續買', 'buy', 'up') + li('可能轉為賣超', 'stop', 'down');
   const W = FC.weeks.slice().reverse(); if(!W.length){ $('#fcScore').innerHTML = ''; return; }
   const md = d => `${Math.floor(d / 100) % 100}/${d % 100}`;
@@ -242,11 +231,11 @@ function fcRender(){
     return `<tr><td>${t}</td>${avg}` + v.map((x, i) => { const r = x[1] ? x[0] / x[1] : 0;
       return `<td class="c" style="background:color-mix(in srgb,var(--accent) ${Math.round(Math.max(0, r - .3) / .7 * 60)}%,transparent)">${x[0]}/${x[1]}</td>`; }).join('') + '</tr>';
   };
-  $('#fcScore').innerHTML = `<tr><th>每週對答案</th><th>平均</th><th>隨便挑</th>${W.map(w => `<th title="${dstr(w.d)} 的名單，${dstr(w.to)} 對答案${w.live ? '' : '（上線前回推：只用當時已有的資料）'}">${md(w.d)}${w.live ? '' : '<sup>*</sup>'}</th>`).join('')}</tr>` +
-    row('繼續買', 'buy', 0) + row('轉為賣超', 'stop', 1) + row('產業箭頭左右', 'ind', 2) +
-    (W.some(w => !w.live) ? `<tr><td colspan="${W.length + 3}" class="mut" style="text-align:left"><sup>*</sup> 上線前的週次是回推的，只用當時已有的資料訓練</td></tr>` : '');
+  $('#fcScore').innerHTML = `<tr><th>命中</th><th>平均</th><th>隨便挑</th>${W.map(w => `<th title="${dstr(w.d)} 的名單，${dstr(w.to)} 對答案${w.live ? '' : '（上線前回推：只用當時已有的資料）'}">${md(w.d)}${w.live ? '' : '<sup>*</sup>'}</th>`).join('')}</tr>` +
+    row('繼續買', 'buy', 0) + row('轉為賣超', 'stop', 1) + row('產業方向', 'ind', 2) +
+    (W.some(w => !w.live) ? `<tr><td colspan="${W.length + 3}" class="mut" style="text-align:left"><sup>*</sup> 上線前回推，只用當時已有的資料訓練</td></tr>` : '');
 }
-$('#fcLists').addEventListener('click', e => { const a = e.target.closest('a[data-c]'); if(a) openStock(a.dataset.c); });
+$('#fcLists').addEventListener('click', e => { const a = e.target.closest('a[data-c]'); if(a) openStock(a.dataset.c, e); });
 $('#rFc').addEventListener('change', () => rotDraw());
 // 取第 f 天（可為小數，播放時在兩天之間內插）的位置
 function rotAt(r, f){
@@ -270,7 +259,7 @@ let rShown = 19, rAnim = null, rMoving = false;
 function rotDraw(f){
   if(!ROT) return;
   if(typeof f !== 'number') f = rShown; rShown = f;
-  const svg = $('#rotSvg'), W = svg.clientWidth || 800, H = Math.round(Math.max(340, Math.min(580, W * 0.56)));
+  const svg = $('#rotSvg'), W = svg.clientWidth || 800, H = Math.round(Math.max(360, Math.min(600, W * 0.66)));
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('height', H); svg.innerHTML = ''; svg.classList.remove('hov'); $('#rTip').classList.remove('show');
   $('#rDate').textContent = dstr(ROT.dates[Math.round(f)]);
   const all = rotItems(), items = all.filter(r => rotAt(r, f));
@@ -346,17 +335,28 @@ function rotDraw(f){
     trails[r.key] = sv('path', {d: smoothPath(P), class: 'tr', fill: 'none', stroke: `url(#${gid})`,
       'stroke-width': isInd ? 2.2 : 1.4, 'stroke-linecap': 'round'}, trG);
   });
-  // ---- 預報箭頭：只在最後一天、沒在播放時畫；個股太多時只畫有標名稱的，其餘滑鼠移上去才出現 ----
+  // ---- 預報箭頭：最後一天、沒在播放時，每一檔都畫（成交值大的較明顯）。位置幾乎不變的畫虛線圈；
+  // 泡泡或預報位置超出圖的範圍時，用沒有截斷的座標算方向，畫一小段表示往哪走 ----
   const fcG = sv('g', {'clip-path': 'url(#rClip)'}, svg), fcs = {};
+  const RX = x => x0 + x / (2 * xm) * (PW - 2 * pad), RY = y => y0 - y / (2 * ym) * (PH - 2 * pad);
   if(FC && $('#rFc').checked && !rMoving && f === ROT.dates.length - 1) byVal.forEach((r, n) => {
     const p = fcOf(r); if(!p) return;
-    const [x, y] = rotAt(r, f), ax = X(x), ay = Y(y), bx = X(p[0]), by = Y(p[1]), len = Math.hypot(bx - ax, by - ay), rr = rad(r);
-    if(len < rr + 6) return;                       // 幾乎不動
-    const ux = (bx - ax) / len, uy = (by - ay) / len, c = p[0] >= 0 ? up : dn, s = isInd ? 6 : 5;
-    const g = sv('g', {class: 'fc', opacity: isInd ? .95 : n < 15 ? .7 : 0}, fcG);
+    const [x, y] = rotAt(r, f), ax = X(x), ay = Y(y), rr = rad(r) + (r.hot ? 4 : 0), c = p[0] >= 0 ? up : dn, s = isInd ? 6 : 5;
+    const g = sv('g', {class: 'fc', opacity: isInd ? .95 : byVal.length <= 25 || n < 15 ? .8 : .5}, fcG);
+    fcs[r.key] = g;
+    let bx = X(p[0]), by = Y(p[1]), dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy);
+    if(len < rr + 14){
+      dx = RX(p[0]) - RX(x); dy = RY(p[1]) - RY(y); const real = Math.hypot(dx, dy);
+      if(real < rr + 6){ sv('circle', {cx: ax, cy: ay, r: rr + 5, fill: 'none', stroke: c, 'stroke-width': 1.4, 'stroke-dasharray': '3 3'}, g); return; }
+      len = rr + 18; bx = ax + dx / real * len; by = ay + dy / real * len;
+      // 往圖外走的箭頭收在邊界內：沿著邊畫
+      const cx = Math.max(L + 6, Math.min(W - R - 6, bx)), cy = Math.max(T + 6, Math.min(H - B - 6, by));
+      if(cx !== bx || cy !== by){ bx = cx; by = cy; dx = bx - ax; dy = by - ay; len = Math.hypot(dx, dy); if(len < rr + 8){ const k = (rr + 8) / Math.max(len, 1); bx = ax + dx * k; by = ay + dy * k; len = rr + 8; } }
+      else { dx = bx - ax; dy = by - ay; }
+    }
+    const m = Math.hypot(dx, dy) || 1, ux = dx / m, uy = dy / m;
     sv('line', {x1: ax + ux * (rr + 2), y1: ay + uy * (rr + 2), x2: bx - ux * s, y2: by - uy * s, stroke: c, 'stroke-width': isInd ? 1.8 : 1.5, 'stroke-dasharray': '5 4'}, g);
     sv('path', {d: `M${bx},${by}L${bx - ux * s * 1.7 - uy * s * .8},${by - uy * s * 1.7 + ux * s * .8}L${bx - ux * s * 1.7 + uy * s * .8},${by - uy * s * 1.7 - ux * s * .8}Z`, fill: c}, g);
-    fcs[r.key] = g;
   });
   // ---- 泡泡（大的先畫在下面，小的不會被蓋住）----
   byVal.forEach(r => {
@@ -381,9 +381,9 @@ function rotDraw(f){
     };
     pt.addEventListener('mouseenter', () => hv(true));
     pt.addEventListener('mouseleave', () => hv(false));
-    pt.addEventListener('click', () => {
+    pt.addEventListener('click', e => {
       if(isInd){ rInd = r.name; rObj = 'stk'; setSeg('#rObj', 'stk'); rotUI(); rotDraw(); }
-      else openStock(r.code);
+      else openStock(r.code, e);
     });
   });
   // ---- 名稱：成交值大的先放，和已放的名稱或泡泡重疊就改放左邊，都撞到就不標（滑鼠移上去仍看得到）----
@@ -455,7 +455,7 @@ onTheme(() => rotDraw());
 fetch('/api/rotation').then(r => r.ok ? r.json() : null).then(d => {
   if(!d){ $('#rot').style.display = 'none'; return; }
   ROT = d; $('#rDay').max = d.dates.length - 1; rDay = rShown = d.dates.length - 1; $('#rDay').value = rDay; rotUI(); rotDraw();
-  fetch('/api/flowcast').then(r => r.ok ? r.json() : null).then(j => { if(!j || !j.lists) return; FC = j; fcRender(); if(!rTimer && !rMoving) rotDraw(); }).catch(() => {});
+  fetch('/api/flowcast').then(r => r.ok ? r.json() : null).then(j => { if(!j || !j.lists){ $('#fcNone').textContent = '目前沒有預報'; return; } FC = j; fcRender(); if(!rTimer && !rMoving) rotDraw(); }).catch(() => {});
 });
 load();
 </script>

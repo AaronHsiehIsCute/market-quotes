@@ -70,6 +70,7 @@ def compute(con, mq=4):
         f, t = p.chip20()
         r["chip_f"], r["chip_t"] = f, t
         r["chip"] = None if f is None else f + t
+        r["prev"] = float(p.c[-2]) if len(p.c) > 1 and p.c[-2] > 0 else None     # 前一日收盤（算當日漲跌）
         rows.append(r)
     # 董監質押比（最新一個月）：沒有歷史資料、無法回測，只當提醒
     pledge = {}
@@ -234,6 +235,8 @@ def format_table(data, n=30, status="pass"):
 
 PEER_KEYS = ("code", "name", "price", "pe_est", "pe_med", "pct", "discount", "pe_norm", "yoy3", "accel", "roe", "om",
              "gm", "dy", "off_high", "value20", "status", "rank", "mrank", "tier")
+# 個股頁上方的提醒、加分訊號與數字格（只給本股）
+SELF_KEYS = PEER_KEYS + ("streak", "since", "gates", "miss", "warnings", "signals", "om_chg", "chip", "revision")
 
 
 def peers(con, code, n=15, data=None):
@@ -252,4 +255,5 @@ def peers(con, code, n=15, data=None):
         v = sorted(r[k] for r in same if r.get(k) is not None and (k != "pe_est" or r[k] > 0))
         med[k] = v[len(v) // 2] if v else None
     return {"industry": me["industry"], "count": len(same), "median": med,
+            "self": {k: me.get(k) for k in SELF_KEYS},
             "rows": [{k: r.get(k) for k in PEER_KEYS} for r in pick]}

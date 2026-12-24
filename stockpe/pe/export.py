@@ -15,7 +15,7 @@ from . import ailine, calc, cheap, chips, db, flowcast, rules, volpace, watch
 
 ROOT = db.ROOT
 OUT = Path(os.environ.get("STOCKPE_SITE") or Path.home() / "stockpe_site")
-PAGES = {"index.html": "cheap.html", "cheap.html": "cheap.html", "screen.html": "screen.html",
+PAGES = {"index.html": "cheap.html", "cheap.html": "cheap.html", "screen.html": "cheap.html",      # 舊網址：選股頁的「自訂條件」
          "stock.html": "stock.html", "backtest.html": "backtest.html", "chips.html": "chips.html",
          "privacy.html": "privacy.html"}
 
@@ -48,7 +48,7 @@ def run(con, out=None, log=print, pages_only=False, ai_only=False):
         _dump(out / dst, (ROOT / "web" / src).read_bytes())
     # 沒有 404.html 時 Pages 會把找不到的網址都回首頁（200），網頁就分不出「這檔沒有資料」
     _dump(out / "404.html", "<!doctype html><meta charset=utf-8><title>找不到</title><p>找不到這個頁面</p>")
-    for f in ("common.css", "kchart.js"):
+    for f in ("common.css", "kchart.js", "river.js"):
         _dump(out / f, (ROOT / "web" / f).read_bytes())
     _dump(out / "common.js", "const STATIC = true;\n" + (ROOT / "web" / "common.js").read_text(encoding="utf-8"))
     fn = ROOT / "cloud" / "functions"

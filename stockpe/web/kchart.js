@@ -12,7 +12,7 @@
     ? ['#3987e5', '#d9692c', '#9085e9', '#c98500', '#d55181', '#2f97b8']
     : ['#2a78d6', '#e0702a', '#7b5cd6', '#c98a00', '#c2417a', '#2b8fb0'];
   const VP_BINS = 48;
-  const NOTE = '已還原除權與分割；紅漲綠跌；點選線條或測量可單獨刪除';
+  const NOTE = TOUCHED ? '' : 'Ctrl＋滾輪縮放・拖曳平移';
   let active = null;          // 鍵盤 Delete／Esc 作用的那一張圖
   // 觸控裝置（手機、平板）：單指左右滑＝平移 K 線、上下滑＝捲動頁面、按住約 0.3 秒＝十字線（拖曳看每根 K 棒）
   const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
@@ -89,9 +89,9 @@
       root.innerHTML = `<div class="ctl kctl">${opts.lead || ''}
           <span class="seg k-period"><button data-v="1" class="on">日K</button><button data-v="7">週K</button><button data-v="30">月K</button></span>
           <label class="mut k-vplab" title="畫面上這段期間的成交量依價格分組；最長的是成交最密集的價位"><input type="checkbox" class="k-vp" checked> 成交量分布</label>
-          <span class="seg k-tools"><button data-t="line" title="在 K 線上點兩下：起點、終點">✎ 畫線</button><button data-t="measure" title="點選頭、尾兩根 K 棒，計算漲跌幅">↕ 測量</button></span>
+          <span class="seg k-tools"><button data-t="line" title="在 K 線上點兩下：起點、終點；畫好後點線條可單獨刪除">✎ 畫線</button><button data-t="measure" title="點選頭、尾兩根 K 棒，計算漲跌幅；點選後可單獨刪除">↕ 測量</button></span>
           <button class="k-clear" title="刪除這張圖的全部線條與測量">清除全部</button>
-          <span class="mut k-note">${opts.note || NOTE}</span></div>
+          <span class="sp"></span><span class="mut k-note">${opts.note || NOTE}</span></div>
         <div class="kinfo k-info"></div><div class="marow k-ma"></div>
         <div class="kwrap"><div class="kchart"></div><button class="kdel hide" title="刪除選取的線條或測量（Delete）">✕ 刪除</button>
           <button class="kend hide" title="回到最新一根 K 棒">最新 ⇥</button></div>`;
@@ -217,7 +217,7 @@
                         : [{left: L, right: R, top: 10, bottom: 48}];
       const gi = vol ? [0, 1] : [0];
       this.chart.setOption({
-        animation: false, textStyle: {fontFamily: 'inherit'},
+        animation: false, textStyle: {fontFamily: numFont()},
         axisPointer: {link: [{xAxisIndex: 'all'}]},
         tooltip: {trigger: 'axis', showContent: false, axisPointer: {type: 'cross', lineStyle: {color: muted}, crossStyle: {color: muted},
           label: {backgroundColor: muted}}},
@@ -230,7 +230,7 @@
                   axisLabel: {color: muted, formatter: this.opts.volAxis || (v => v >= 1e8 ? (v / 1e8).toFixed(0) + '億' : v >= 1e4 ? (v / 1e4).toFixed(0) + '萬' : v)}}] : []),
                 ...(rm ? [{gridIndex: 0, min: 0, max: 1, show: false, axisPointer: {show: false}}] : [])],
         // 觸控時拖曳平移由 touchInit 自己處理（分得出左右滑、上下捲頁、按住看十字線）；雙指縮放仍交給 ECharts
-        dataZoom: [{type: 'inside', xAxisIndex: gi, start, end: 100, ...(TOUCH ? {moveOnMouseMove: false, preventDefaultMouseMove: false} : {})},
+        dataZoom: [{...ZOOM, xAxisIndex: gi, start, end: 100},
                    {type: 'slider', xAxisIndex: gi, start, end: 100, bottom: 8, height: 22, borderColor: line,
                     textStyle: {color: muted}, fillerColor: 'rgba(128,128,128,.15)', dataBackground: {lineStyle: {color: muted}, areaStyle: {color: line}}}],
         series: [
@@ -317,7 +317,7 @@
       this.el.info.innerHTML = `<span><b>${dstr(x.d)}</b>${unit}${lv ? ` <span class="tag" title="${LIVE_OPEN ? '盤中即時價，約每分鐘更新' : '今天的最後成交價，正式收盤價每日更新後寫入'}">${LIVE_OPEN ? '盤中' : '今日'} ${this.raw.liveT}</span>` : ''}</span><span>開 <b>${x.o}</b></span><span>高 <b class="up">${x.h}</b></span>` +
         `<span>低 <b class="down">${x.l}</b></span><span>收 <b class="${cls}">${x.c}</b></span>` +
         `<span>漲跌 <b class="${cls}">${ch > 0 ? '+' : ''}${ch.toFixed(2)}（${ch > 0 ? '+' : ''}${(ch / p * 100).toFixed(2)}%）</b></span>` +
-        (this.hasVol ? `<span>${this.opts.volLabel || '成交量'} <b>${vNa && this.period === 1 ? '–' : fmtVol(x.v, this.opts.volUnit)}</b>${this.opts.volNote && this.period === 1 && !vNa ? this.opts.volNote(this.raw, i, !!lv) : ''}</span>` : '') +
+        (this.hasVol ? `<span>${this.opts.volLabel || '成交量'} <b>${(vNa || !x.v) && this.period === 1 ? '–' : fmtVol(x.v, this.opts.volUnit)}</b>${this.opts.volNote && this.period === 1 && !vNa ? this.opts.volNote(this.raw, i, !!lv) : ''}</span>` : '') +
         (this.rmarks && this.rmarks.has(i) ? `<span class="tag" title="證交所電子書上傳日">財報 ${this.rmarks.get(i)}</span>` : '');
       this.hoverLabels(i);
       const mc = MA_COLORS();
@@ -342,7 +342,7 @@
                 fontWeight: 600, distance: 3}}]});
       const vt = this.opts.volUnit ? Math.round(x.v).toLocaleString() : fmtVol(x.v).replace(' ', '');
       const s = [{id: 'hvP', markLine: ml(x.c, String(x.c))}];
-      if(this.hasVol) s.push({id: 'hvV', markLine: ml(x.v, vt)});
+      if(this.hasVol) s.push({id: 'hvV', markLine: x.v ? ml(x.v, vt) : {data: []}});
       this.chart.setOption({series: s});
     }
     vpSeries(){
