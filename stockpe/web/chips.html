@@ -42,6 +42,21 @@
 #rTip .tags{margin-top:5px}
 .rlg .grad{display:inline-block;width:34px;height:10px;border-radius:5px;margin-right:4px;vertical-align:-1px;
   background:linear-gradient(90deg,color-mix(in srgb,var(--up) 42%,color-mix(in srgb,var(--surface) 65%,var(--muted))),var(--up))}
+/* 動向預報 */
+#rotSvg .fc{pointer-events:none;transition:opacity .15s}
+#rotSvg.hov .fc:not(.on){opacity:.08} #rotSvg .fc.on{opacity:1}
+#fc{border-top:1px solid var(--line);margin-top:10px;padding-top:12px}
+.fcl{display:grid;grid-template-columns:1fr 1fr;gap:6px 28px;margin:8px 0 12px}
+.fcl h4{margin:0 0 6px;font-size:13.5px;font-weight:600}
+.fcl a{display:grid;grid-template-columns:7em 1fr 3em;gap:10px;align-items:center;padding:3px 6px;border-radius:6px;color:var(--ink);text-decoration:none;font-size:13.5px;cursor:pointer}
+.fcl a:hover{background:var(--row)}
+.fcl a span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fcl .bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden} .fcl .bar i{display:block;height:100%;border-radius:3px}
+.fcl .pc{text-align:right;font-variant-numeric:tabular-nums}
+#fcScore{font-size:12.5px;border-collapse:separate;border-spacing:3px} #fcScore td,#fcScore th{padding:3px 6px;text-align:center;border:0;white-space:nowrap;font-variant-numeric:tabular-nums}
+#fcScore th{font-weight:400;color:var(--muted)} #fcScore td:first-child,#fcScore th:first-child{text-align:left;color:var(--ink2)}
+#fcScore td.c{border-radius:5px;min-width:38px} #fcScore td.avg{font-weight:600;color:var(--ink)}
+@media (max-width:600px){.fcl{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -52,6 +67,7 @@
       <span class="seg" id="rObj"><button data-v="ind" class="on">產業</button><button data-v="stk">個股</button></span>
       <span class="seg" id="rWho"><button data-v="total" class="on">外資＋投信</button><button data-v="trust">投信</button><button data-v="foreign">外資</button></span>
       <span class="seg" id="rScope" style="display:none"><button data-v="top" class="on">成交值前 50</button><button data-v="hot">續買機率高</button><button data-v="pass">入選</button><button data-v="watch">自選</button></span>
+      <label id="rFcL" class="hide" title="虛線箭頭：模型猜 5 個交易日後會走到的位置"><input type="checkbox" id="rFc" checked> 預報箭頭</label>
       <span class="mut" id="rInd"></span>
     </div>
     <div class="ctl">
@@ -66,12 +82,19 @@
     </div>
     <div class="rlg"><span><i style="background:var(--up)"></i>買超</span><span><i style="background:var(--down)"></i>賣超</span>
       <span><i style="border:2px solid var(--up)"></i>空心＝買超在減速</span><span><i style="border:2px solid var(--accent)"></i>外圈＝續買機率高</span><span><i class="grad"></i>顏色越深＝力道越強</span>
-      <span class="mut">泡泡大小＝近 20 日日均成交值；線＝近 5 日軌跡</span></div>
+      <span class="mut">泡泡大小＝近 20 日日均成交值；線＝近 5 日軌跡；虛線箭頭＝預報 5 日後的位置</span></div>
     <svg id="rotSvg" role="img" aria-label="法人輪動四象限"></svg>
     <div id="rTip"></div>
     <p class="note">橫軸：近 20 日買賣超占成交量（產業以成交值加權）；縱軸：近 5 日減近 20 日，往上代表最近買得更多。
       「續買機率高」＝外資＋投信買超力道在成交值前 600 檔中明顯偏高、最近仍在加速，而且投信同步買超；這類股票之後 20 日多半仍會被續買，但不代表股價會漲。
       左上「回補中」只是賣超在收斂，不代表接下來會買。點產業看該產業個股，點個股開啟個股總覽。</p>
+    <div id="fc" class="hide">
+      <div class="ctl"><b style="color:var(--ink)">動向預報</b><span class="mut" id="fcSub"></span></div>
+      <div class="fcl" id="fcLists"></div>
+      <div class="tablewrap"><table id="fcScore"></table></div>
+      <p class="note">模型從 2021 年以來的法人買賣、股價與融資學出來，猜成交值前 600 檔裡近 20 日買超的個股，接下來 5 個交易日合計會繼續買、還是轉為賣超。
+        每週最後一個交易日的名單會記下來，5 個交易日後自動對答案；「隨便挑」是同一批個股全部拿來猜的命中率（箭頭那列是不用模型、只照近 20 日平均推的命中率）。猜的是法人動作，不是股價。</p>
+    </div>
   </div>
   <div class="card filters">
     <label>期間 <span class="seg" id="sDays"><button data-v="1" class="on">1 日</button><button data-v="5">5 日</button><button data-v="20">20 日</button></span></label>
@@ -180,6 +203,7 @@ function rotTip(r, f, cx, cy, rr){
   tip.innerHTML = `<div class="hd"><b>${esc(r.name)}</b><span class="mut">${r.code ? r.code + '・' + esc(r.industry || '') : r.n + ' 檔'}</span></div>
     <div class="kv"><span>${WHO[rWho]}買賣超占成交量</span><span class="${cls(x)}">${sgn(x)}%</span></div>
     <div class="kv"><span>近 5 日力道變化</span><span>${y >= 0 ? '加速' : '減速'} ${sgn(y)}</span></div>
+    ${fcTip(r)}
     <div class="kv"><span>近 20 日股價${r.code ? '' : '（加權）'}</span><span class="${cls(p)}">${sgn(p)}%</span></div>
     ${mk != null ? `<div class="kv"><span class="mut">　同期大盤</span><span class="mut">${sgn(mk)}%</span></div>` : ''}
     <div class="kv"><span>近 20 日日均成交值</span><span>${Math.round(r.val).toLocaleString()} 億</span></div>
@@ -193,6 +217,37 @@ function rotTip(r, f, cx, cy, rr){
   const ly = Math.max(oy + 4, Math.min(oy + sb.height - th - 4, oy + cy - th / 2));
   tip.style.left = lx + 'px'; tip.style.top = ly + 'px'; tip.classList.add('show');
 }
+// ---- 動向預報（/api/flowcast；資料日和四象限最後一天相同才畫）----
+let FC = null;
+const fcOf = r => FC && ROT && FC.d === ROT.dates[ROT.dates.length - 1] ? ((r.code ? FC.stk[r.code] : FC.ind[r.name]) || {})[rWho] : null;
+function fcTip(r){
+  const p = fcOf(r); if(!p) return '';
+  const q = p[0] >= 0 ? (p[1] >= 0 ? '加碼中' : '降溫中') : (p[1] >= 0 ? '回補中' : '出脫中');
+  return `<div class="kv"><span>預報 5 日後</span><span>${q}（${sgn(p[0])}%）</span></div>` +
+    (p[2] == null ? '' : `<div class="kv"><span>未來 5 日續買機率</span><span>${Math.round(p[2] * 100)}%</span></div>`);
+}
+function fcRender(){
+  if(!FC || !FC.lists) return;
+  $('#fc').classList.remove('hide'); $('#rFcL').classList.remove('hide');
+  $('#fcSub').textContent = `${WHO[rWho]}，未來 5 個交易日｜依 ${dstr(FC.d)} 的資料`;
+  const li = (t, k, c) => `<div><h4 style="color:var(--${c})">${t}</h4>` + (FC.lists[rWho][k].map(x =>
+    `<a data-c="${x.code}" title="${x.code}"><span>${esc(x.name)}</span><span class="bar"><i style="width:${Math.round(x.p * 100)}%;background:var(--${c})"></i></span><span class="pc">${Math.round(x.p * 100)}%</span></a>`).join('') || '<span class="mut">–</span>') + '</div>';
+  $('#fcLists').innerHTML = li('可能繼續買', 'buy', 'up') + li('可能轉為賣超', 'stop', 'down');
+  const W = FC.weeks.slice().reverse(); if(!W.length){ $('#fcScore').innerHTML = ''; return; }
+  const md = d => `${Math.floor(d / 100) % 100}/${d % 100}`;
+  const row = (t, k, bi) => {
+    const v = W.map(w => w[rWho][k]), a = v.reduce((s, x) => s + x[0], 0) / Math.max(1, v.reduce((s, x) => s + x[1], 0));
+    const b = W.reduce((s, w) => s + w[rWho].base[bi], 0) / W.length;
+    const avg = `<td class="avg">${Math.round(a * 100)}%</td><td class="mut">${Math.round(b * 100)}%</td>`;
+    return `<tr><td>${t}</td>${avg}` + v.map((x, i) => { const r = x[1] ? x[0] / x[1] : 0;
+      return `<td class="c" style="background:color-mix(in srgb,var(--accent) ${Math.round(Math.max(0, r - .3) / .7 * 60)}%,transparent)">${x[0]}/${x[1]}</td>`; }).join('') + '</tr>';
+  };
+  $('#fcScore').innerHTML = `<tr><th>每週對答案</th><th>平均</th><th>隨便挑</th>${W.map(w => `<th title="${dstr(w.d)} 的名單，${dstr(w.to)} 對答案${w.live ? '' : '（上線前回推：只用當時已有的資料）'}">${md(w.d)}${w.live ? '' : '<sup>*</sup>'}</th>`).join('')}</tr>` +
+    row('繼續買', 'buy', 0) + row('轉為賣超', 'stop', 1) + row('產業箭頭左右', 'ind', 2) +
+    (W.some(w => !w.live) ? `<tr><td colspan="${W.length + 3}" class="mut" style="text-align:left"><sup>*</sup> 上線前的週次是回推的，只用當時已有的資料訓練</td></tr>` : '');
+}
+$('#fcLists').addEventListener('click', e => { const a = e.target.closest('a[data-c]'); if(a) openStock(a.dataset.c); });
+$('#rFc').addEventListener('change', () => rotDraw());
 // 取第 f 天（可為小數，播放時在兩天之間內插）的位置
 function rotAt(r, f){
   const T = r.t[rWho], i = Math.floor(f), j = Math.min(T.length - 1, i + 1), a = f - i, p = T[i], q = T[j];
@@ -291,6 +346,18 @@ function rotDraw(f){
     trails[r.key] = sv('path', {d: smoothPath(P), class: 'tr', fill: 'none', stroke: `url(#${gid})`,
       'stroke-width': isInd ? 2.2 : 1.4, 'stroke-linecap': 'round'}, trG);
   });
+  // ---- 預報箭頭：只在最後一天、沒在播放時畫；個股太多時只畫有標名稱的，其餘滑鼠移上去才出現 ----
+  const fcG = sv('g', {'clip-path': 'url(#rClip)'}, svg), fcs = {};
+  if(FC && $('#rFc').checked && !rMoving && f === ROT.dates.length - 1) byVal.forEach((r, n) => {
+    const p = fcOf(r); if(!p) return;
+    const [x, y] = rotAt(r, f), ax = X(x), ay = Y(y), bx = X(p[0]), by = Y(p[1]), len = Math.hypot(bx - ax, by - ay), rr = rad(r);
+    if(len < rr + 6) return;                       // 幾乎不動
+    const ux = (bx - ax) / len, uy = (by - ay) / len, c = p[0] >= 0 ? up : dn, s = isInd ? 6 : 5;
+    const g = sv('g', {class: 'fc', opacity: isInd ? .95 : n < 15 ? .7 : 0}, fcG);
+    sv('line', {x1: ax + ux * (rr + 2), y1: ay + uy * (rr + 2), x2: bx - ux * s, y2: by - uy * s, stroke: c, 'stroke-width': isInd ? 1.8 : 1.5, 'stroke-dasharray': '5 4'}, g);
+    sv('path', {d: `M${bx},${by}L${bx - ux * s * 1.7 - uy * s * .8},${by - uy * s * 1.7 + ux * s * .8}L${bx - ux * s * 1.7 + uy * s * .8},${by - uy * s * 1.7 - ux * s * .8}Z`, fill: c}, g);
+    fcs[r.key] = g;
+  });
   // ---- 泡泡（大的先畫在下面，小的不會被蓋住）----
   byVal.forEach(r => {
     const [x, y] = rotAt(r, f), buy = x >= 0, c = buy ? up : dn, hollow = buy && y < 0, rr = rad(r), cx = X(x), cy = Y(y);
@@ -308,6 +375,7 @@ function rotDraw(f){
     const hv = on => {
       svg.classList.toggle('hov', on); pt.classList.toggle('on', on);
       if(r._lb) r._lb.classList.toggle('on', on);
+      if(fcs[r.key]) fcs[r.key].classList.toggle('on', on);
       if(tl){ tl.classList.toggle('on', on); tl.setAttribute('stroke-width', on ? (isInd ? 3.5 : 2.8) : (isInd ? 2.2 : 1.4)); }
       if(on) rotTip(r, f, cx, cy, rr); else $('#rTip').classList.remove('show');
     };
@@ -370,7 +438,7 @@ function rotPlay(fromStart){
   rTimer = setInterval(() => { if(rDay >= ROT.dates.length - 1){ rotStop(); return; } rotGo(rDay + 1, 560, true); }, 580);
 }
 segv('#rObj', v => { rObj = v; rInd = null; rotUI(); rotDraw(); });
-segv('#rWho', v => { rWho = v; rotDraw(); });
+segv('#rWho', v => { rWho = v; rotDraw(); fcRender(); });
 segv('#rScope', v => { rScope = v; rotDraw(); });
 $('#rDay').addEventListener('input', e => { rotStop(); rotGo(+e.target.value); });
 $('#rPlay').addEventListener('click', () => { if(!ROT) return; rTimer ? rotStop() : rotPlay(false); });
@@ -387,6 +455,7 @@ onTheme(() => rotDraw());
 fetch('/api/rotation').then(r => r.ok ? r.json() : null).then(d => {
   if(!d){ $('#rot').style.display = 'none'; return; }
   ROT = d; $('#rDay').max = d.dates.length - 1; rDay = rShown = d.dates.length - 1; $('#rDay').value = rDay; rotUI(); rotDraw();
+  fetch('/api/flowcast').then(r => r.ok ? r.json() : null).then(j => { if(!j || !j.lists) return; FC = j; fcRender(); if(!rTimer && !rMoving) rotDraw(); }).catch(() => {});
 });
 load();
 </script>

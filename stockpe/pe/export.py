@@ -11,7 +11,7 @@ import shutil
 import time
 from pathlib import Path
 
-from . import ailine, calc, cheap, chips, db, rules, volpace, watch
+from . import ailine, calc, cheap, chips, db, flowcast, rules, volpace, watch
 
 ROOT = db.ROOT
 OUT = Path(os.environ.get("STOCKPE_SITE") or Path.home() / "stockpe_site")
@@ -90,6 +90,9 @@ def run(con, out=None, log=print, pages_only=False, ai_only=False):
     r = chips.rotation(con)
     if r:
         n += _dump(data / "rotation.json", r)
+    r = flowcast.get()
+    if r:
+        n += _dump(data / "flowcast.json", r)
     for d in (1, 5, 20):
         r = chips.ranking(con, d)
         if r:

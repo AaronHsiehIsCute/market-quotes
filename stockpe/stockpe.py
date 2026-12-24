@@ -46,9 +46,13 @@ def cmd_update(a):
     fetch.update_insiders(con, log)
     # 每次最多查 60 家（約 2–3 分鐘）；回補沒完成前不加上限的話，每次更新都會多跑 40 分鐘
     fetch.update_report_dates(con, log, max_n=60)
-    from pe import ailine, volpace
+    from pe import ailine, flowcast, volpace
     volpace.update(con, log)
     ailine.update(con, log)
+    try:                                    # 實驗功能，失敗不影響收盤更新
+        flowcast.update(con, log)
+    except Exception as e:
+        log(f"  [警告] 法人動向預報這次沒算成：{type(e).__name__}: {e}")
     log("[4/4] 重算篩選結果")
     from pe import calc, cheap
     for mq in (4, 1):
@@ -61,7 +65,7 @@ def cmd_update(a):
 
 def cmd_prices(a):
     """只更新股價、指數、AI 合理價、近期法人與融資並重算清單。收盤後 13:40 起就能抓到當天收盤。"""
-    from pe import db, fetch, ailine, calc, cheap, volpace
+    from pe import db, fetch, ailine, calc, cheap, flowcast, volpace
     con = db.connect()
     log("[1/3] 最新收盤")
     fetch.update_prices_quick(con, log)
@@ -73,6 +77,10 @@ def cmd_prices(a):
     # 法人、融資也順便補（每日排程只跑這個；缺的日子都補，當天還沒公布的先跳過）
     fetch.update_chips(con, log, days=10)
     fetch.update_margin(con, log, days=10)
+    try:                                    # 實驗功能，失敗不影響收盤更新
+        flowcast.update(con, log)
+    except Exception as e:
+        log(f"  [警告] 法人動向預報這次沒算成：{type(e).__name__}: {e}")
     # 財報公布日（E 標記）：13:40 那次趕時間不查，14:30 後才補；失敗不影響收盤更新
     if int(datetime.now().strftime("%H%M")) >= 1430:
         try:

@@ -7,7 +7,14 @@
 <link rel="stylesheet" href="/common.css">
 <script>try{var t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <style>
-#sPx{font-size:18px;font-variant-numeric:tabular-nums} #sPx b{font-size:22px}
+/* 股價抬頭：第一行股名，第二行大號股價＋漲跌（點進個股第一眼就看到） */
+.qh{margin:4px 0 14px}
+.qh .nm{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+.qh h2{margin:0;font-size:22px} .qh h2 span{font-weight:400;color:var(--ink2);margin-left:6px}
+#sPx{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 14px;font-variant-numeric:tabular-nums;line-height:1.15;margin:4px 0 2px}
+#sPx b{font-size:46px;font-weight:700;letter-spacing:-.5px} #sPx .dl{font-size:26px;font-weight:600}
+#sPx .dl i{font-style:normal;font-size:.72em;margin-right:4px;vertical-align:.08em}
+@media (max-width:600px){#sPx b{font-size:40px}#sPx .dl{font-size:22px}}
 #tiles{margin:14px 0}
 #revchart{height:380px} #mgchart{height:280px}
 #tPeers tr.me td{background:var(--row);font-weight:600}
@@ -22,7 +29,8 @@
 <main>
   <p class="note" id="empty">在右上角輸入股票代號或名稱，或從清單頁點選個股。</p>
   <section id="viewStock" class="hide">
-    <div class="title"><h2 id="sName"></h2><span id="sPx"></span><span id="sSub" class="mut"></span></div>
+    <div class="qh"><div class="nm"><h2 id="sName"></h2><span id="sInd" class="tag"></span></div>
+      <div id="sPx"></div><div id="sSub" class="mut"></div></div>
     <div class="card" id="kcard"></div>
     <div class="card">
       <div class="ctl">
@@ -288,7 +296,8 @@ const stockLive = livePoll(() => cur ? [cur.code] : [], j => {
 function renderStock(){
   if(!cur) return;
   const N = cur.dates.length;
-  $('#sName').textContent = `${cur.name} (${cur.code})`;
+  $('#sName').innerHTML = `${esc(cur.name)}<span>${cur.code}</span>`;
+  $('#sInd').textContent = `${cur.market === 'sii' ? '上市' : '上櫃'}・${cur.industry}`;
   if(!N){ $('#sPx').textContent = ''; $('#sSub').textContent = '尚無股價資料'; return; }
   const cutoff = cur.dates[N-1] - years * 10000;
   let s = cur.dates.findIndex(d => d >= cutoff); if(s < 0) s = 0;
@@ -301,8 +310,8 @@ function renderStock(){
   const lastM = cur.months[cur.months.length - 1] || {};
   const live = cur.liveD === D[n], prev = n > 0 ? C[n - 1] : null, diff = prev == null ? null : px - prev;
   $('#sPx').className = diff > 0 ? 'up' : diff < 0 ? 'down' : '';
-  $('#sPx').innerHTML = `<b>${num(px)}</b>` + (diff == null ? '' : ` ${diff > 0 ? '▲' : diff < 0 ? '▼' : ''}${Math.abs(diff).toFixed(2)}（${diff > 0 ? '+' : ''}${(diff / prev * 100).toFixed(2)}%）`);
-  $('#sSub').textContent = `${cur.industry}｜${cur.market === 'sii' ? '上市' : '上櫃'}｜${live ? `${dstr(D[n])} ${LIVE_OPEN ? '盤中' : '今日'} ${cur.liveT}` : dstr(D[n]) + ' 收盤'}`;
+  $('#sPx').innerHTML = `<b>${num(px)}</b>` + (diff == null ? '' : `<span class="dl">${diff > 0 ? '<i>▲</i>' : diff < 0 ? '<i>▼</i>' : ''}${Math.abs(diff).toFixed(2)} (${diff > 0 ? '+' : ''}${(diff / prev * 100).toFixed(2)}%)</span>`);
+  $('#sSub').textContent = live ? `${LIVE_OPEN ? '盤中' : '今日'}｜${dstr(D[n])} ${cur.liveT} 更新` : `收盤｜${dstr(D[n])}`;
   const tile = (k, v, sub) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${sub || ''}</div></div>`;
   const acc = cur.accuracy || {};
   $('#tiles').innerHTML =

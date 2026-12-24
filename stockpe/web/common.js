@@ -5,7 +5,7 @@ const $ = s => document.querySelector(s);
 const IS_STATIC = typeof STATIC !== 'undefined' && STATIC === true;
 function staticPath(p, q){
   let m;
-  if(['/api/cheap', '/api/track', '/api/watch', '/api/backtest', '/api/status', '/api/ailine', '/api/rotation', '/api/names'].includes(p))
+  if(['/api/cheap', '/api/track', '/api/watch', '/api/backtest', '/api/status', '/api/ailine', '/api/rotation', '/api/flowcast', '/api/names'].includes(p))
     return '/data/' + p.slice(5) + '.json';
   if(p === '/api/screen') return `/data/screen_${q.get('mq') === '1' ? 1 : 4}.json`;
   if(p === '/api/chipsrank') return `/data/chipsrank_${['5', '20'].includes(q.get('days')) ? q.get('days') : 1}.json`;
