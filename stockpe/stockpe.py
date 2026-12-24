@@ -12,7 +12,9 @@
   python stockpe.py serve             啟動網頁介面 http://localhost:8765
 """
 import argparse
+import os
 import sys
+import time
 from datetime import datetime
 
 for _st in (sys.stdout, sys.stderr):
@@ -22,8 +24,13 @@ for _st in (sys.stdout, sys.stderr):
         pass
 
 
+ON_GITHUB = bool(os.environ.get("GITHUB_ACTIONS"))
+
+
 def log(msg):
     print(msg, flush=True)
+    if ON_GITHUB and "[警告]" in msg:       # GitHub 的執行紀錄要登入才看得到，摘要（annotations）是公開的
+        print(f"::warning::{msg.strip()}", flush=True)
 
 
 def cmd_update(a):
@@ -69,15 +76,18 @@ def cmd_prices(a):
     """只更新股價、指數、AI 合理價、近期法人與融資並重算清單。收盤後 13:40 起就能抓到當天收盤。"""
     from pe import db, fetch, ailine, calc, cheap, flowcast, volpace
     con = db.connect()
+    notes = []                              # 補資料各步驟的耗時與結果，GitHub 上寫進公開摘要
     log("[1/3] 最新收盤")
     fetch.update_prices_quick(con, log)
     # 股利與分割：每天只在傍晚後那次核對（約 1 分鐘），不拖慢收盤更新；要在算清單和法人預報之前
     hm = int(datetime.now().strftime("%H%M"))
     if hm >= 1800 or hm < 800:              # 備援有時拖到半夜才跑
         try:
+            t0 = time.time()
             msg = fetch.update_events(con, log)
             if msg:
                 log(f"  股利與分割：{msg}")
+            notes.append(f"股利與分割 {time.time() - t0:.0f} 秒 {msg or '今天已核對過'}")
         except Exception as e:
             con.rollback()
             log(f"  [警告] 股利與分割這次沒補成：{type(e).__name__}: {e}")
@@ -101,13 +111,17 @@ def cmd_prices(a):
                           ("新掛牌股價", lambda: fetch.update_new_prices(con, log)),
                           ("董監質押", lambda: fetch.update_insiders(con, log)),
                           ("財報公布日", lambda: fetch.update_report_dates(con, log, max_n=60, max_streak=2))):
+            t0 = time.time()
             try:
                 msg = job()
                 if msg:
                     log(f"  {name}：{msg}")
+                notes.append(f"{name} {time.time() - t0:.0f} 秒 {msg or 'ok'}")
             except Exception as e:
                 con.rollback()
                 log(f"  [警告] {name}這次沒補成：{type(e).__name__}: {e}")
+    if ON_GITHUB and notes:
+        print("::notice::" + "｜".join(notes), flush=True)
     log("[3/3] 重算篩選結果")
     for mq in (4, 1):
         calc.screen(con, mq=mq, use_cache=False)
