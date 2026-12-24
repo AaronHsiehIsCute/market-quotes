@@ -166,3 +166,4 @@ ol.rule{margin:6px 0 0;padding-left:20px;color:var(--ink2)}
   .hd{padding:10px 14px} .kchart{height:400px}
   #pcalc{right:12px;bottom:calc(62px + env(safe-area-inset-bottom))}
 }
+#hdr iframe{color-scheme:light}      /* 深色模式下 Google 登入元件的底色才會透明，不會多一塊白底 */
