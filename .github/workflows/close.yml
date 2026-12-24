@@ -6,7 +6,8 @@ name: close
 # On-time starts come from the Cloudflare Worker stockpe-timer (13:40 and 14:47 Taipei). GitHub's own schedule starts
 # hours late (usually 20:30-23:00 Taipei) and must always run: those runs pick up the day's institutional trades
 # (published after 16:00), margin balances (about 21:40) and evening revenue reports, and refresh the flow forecast.
-# From 14:30 on, `prices` also fetches monthly revenue, quarterly reports and report dates.
+# From 14:30 on, `prices` also fetches monthly revenue, quarterly reports and report dates;
+# from 18:00 on (once a day) it also checks dividends and splits of every stock against Yahoo.
 # The code under stockpe/ is copied here from the Google Drive project by its sync_code.ps1 (do not edit it here).
 on:
   workflow_dispatch:

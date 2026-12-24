@@ -129,7 +129,7 @@ def fetch_statement(kind, market, year, season):
 
 
 # ---------- 股價 ----------
-def fetch_yahoo(code, market, start_int, interval="1d"):
+def fetch_yahoo(code, market, start_int, interval="1d", tries=4):
     """回傳 {"d","c","v","splits":[(日期, 股數倍率)],"divs":[(除息日, 每股現金股利)]}；
     股票股利、分割、減資在 Yahoo 都記為 split。現金股利金額已依之後的 split 還原，與股價同一基礎。"""
     sym = code + (".TW" if market == "sii" else ".TWO")
@@ -137,7 +137,7 @@ def fetch_yahoo(code, market, start_int, interval="1d"):
     p2 = int(time.time()) + 86400
     url = (f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?period1={p1}&period2={p2}"
            f"&interval={interval}&events=div%2Csplits")
-    r = _request("GET", url)
+    r = _request("GET", url, tries=tries)
     if r is None or r.status_code != 200:
         return None
     try:
@@ -712,8 +712,8 @@ def active_stocks(con):
 
 
 def update_prices_full(con, log=print, codes=None):
-    """增量更新股價。Yahoo 的歷史價會隨股票股利／分割回溯調整，
-    所以偵測到新的 split 時要整段重抓，並記錄倍率供 EPS 還原使用。"""
+    """增量更新股價：新股票抓整段，其他只補缺的日子（已有的官方收盤不覆蓋）。
+    分割與股利由 update_events 處理；有它還沒採用的新分割（Yahoo 沒還原完）就先不動那一檔。"""
     stocks = active_stocks(con)
     if codes:
         stocks = [s for s in stocks if s[0] in codes]
@@ -738,7 +738,7 @@ def update_prices_full(con, log=print, codes=None):
                     p["splits"] = h["splits"]
                 p["divs"] = h["divs"]
         elif p and any((code, sd) not in known for sd, _ in p["splits"]):
-            return code, fetch_yahoo(code, market, start0), True      # 新 split：整段重抓
+            return code, None, False
         return code, p, False
 
     done = fail = resplit = 0
@@ -757,7 +757,7 @@ def update_prices_full(con, log=print, codes=None):
                     con.execute("DELETE FROM dividends WHERE code=?", (code,))
                 con.executemany("INSERT OR REPLACE INTO dividends(code,date,amount) VALUES(?,?,?)",
                                 [(code, sd, amt) for sd, amt in divs])
-                db.put_price(con, code, p if full else db.merge_price(db.get_price(con, code), p))
+                db.put_price(con, code, p if full else db.merge_price(p, db.get_price(con, code)))
             if done % 200 == 0:
                 con.commit()
                 log(f"  股價 {done}/{len(stocks)}")
@@ -767,6 +767,99 @@ def update_prices_full(con, log=print, codes=None):
         db.log_put(con, "ohlc:seeded", today_int(), 0, True)
     con.commit()
     log(f"  股價更新完成：{done - fail} 檔成功，{fail} 檔無資料，新增 {resplit} 筆股票股利／分割紀錄")
+
+
+def _adjusted(old, new, ds, ys):
+    """Yahoo 整段股價（new）是否真的照分割表 ys 還原完。old／ds 是資料庫現有的股價與分割表 {日期: 倍率}。
+    Yahoo 常先改最近幾天、隔幾天才改完整段（2026/12/24 實測 6231、6924），沒改完就採用會讓 K 線斷掉。"""
+    a, b = dict(zip(old["d"], old["c"])), dict(zip(new["d"], new["c"]))
+    com = [d for d in a if b.get(d)]
+    if not com:
+        return True
+    bad = []
+    for d in com:
+        want = 1.0
+        for sd, r in ys.items():
+            want *= r if sd > d else 1
+        for sd, r in ds.items():
+            want /= r if sd > d else 1
+        bad.append(abs(a[d] / b[d] / want - 1) > 0.01 + 0.011 / b[d])     # 低價股的四捨五入誤差另外放寬
+    return sum(bad) <= len(com) * 0.01 and sum(bad[-30:]) <= 1
+
+
+def update_events(con, log=print, budget=300, max_full=120):
+    """股票股利／分割／減資與現金股利：每檔都拿 Yahoo 2019 年起的完整紀錄核對（季線，回應很小；約 2,000 檔 1 分鐘），
+    所以隔多久沒跑都不會漏。有新的分割才整段重抓股價（要通過 _adjusted）；一天做完一次就不再查。
+    被 Yahoo 擋（連續失敗）或超過 budget 秒就停，已核對的照樣寫入，下次再整份核對。"""
+    if (db.log_get(con, "events") or (0, 0, 0))[0] == today_int():
+        return None
+    start0, t0 = START_YEAR * 10000 + 101, time.time()
+    stocks = active_stocks(con)
+    S, V = {}, {}
+    for c, d, r in con.execute("SELECT code, date, ratio FROM splits"):
+        S.setdefault(c, {})[d] = r
+    for c, d, m in con.execute("SELECT code, date, amount FROM dividends"):
+        V.setdefault(c, {})[d] = m
+    streak = [0]
+
+    def job(s):
+        if streak[0] >= 12 or time.time() - t0 > budget:
+            return s, None, True
+        p = fetch_yahoo(s[0], s[1], start0, interval="3mo", tries=2)
+        streak[0] = 0 if p else streak[0] + 1
+        return s, p, False
+
+    todo, n_div, fail, skipped = [], 0, 0, 0
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        for s, p, skip in ex.map(job, stocks):
+            skipped += skip
+            if p is None:
+                fail += not skip
+                continue
+            code, ds, dv = s[0], S.get(s[0], {}), V.get(s[0], {})
+            if any(d not in ds or abs(ds[d] / r - 1) > 0.001 for d, r in p["splits"]):
+                todo.append(s)
+                continue
+            ydays = {d for d, _ in p["divs"]}
+            for d, m in p["divs"]:
+                if d in dv:
+                    continue
+                # 除息日更正：同一筆換了日期，舊的刪掉，免得殖利率算兩次
+                for x in [x for x in dv if x not in ydays and abs(_days(x) - _days(d)) <= 20]:
+                    con.execute("DELETE FROM dividends WHERE code=? AND date=?", (code, x))
+                con.execute("INSERT OR REPLACE INTO dividends(code,date,amount) VALUES(?,?,?)", (code, d, m))
+                n_div += 1
+    con.commit()
+
+    done, wait = [], []
+    for code, market in todo[:max_full]:
+        y = fetch_yahoo(code, market, start0, tries=2) if time.time() - t0 < budget + 120 else None
+        old = db.get_price(con, code)
+        if not y or not y["d"] or not _adjusted(old, y, S.get(code, {}), dict(y["splits"])):
+            wait.append(code)
+            continue
+        con.execute("DELETE FROM splits WHERE code=?", (code,))
+        con.executemany("INSERT OR REPLACE INTO splits(code,date,ratio) VALUES(?,?,?)", [(code, d, r) for d, r in y["splits"]])
+        con.execute("DELETE FROM dividends WHERE code=?", (code,))
+        con.executemany("INSERT OR REPLACE INTO dividends(code,date,amount) VALUES(?,?,?)", [(code, d, m) for d, m in y["divs"]])
+        new = {k: y[k] for k in ("d",) + db.PRICE_KEYS}
+        tail = [i for i, d in enumerate(old["d"]) if d > new["d"][-1]]      # Yahoo 還沒有的最近幾天：沿用官方收盤
+        if tail:
+            new = db.merge_price({k: [(old.get(k) or old["c"])[i] for i in tail] for k in new}, new)
+        db.put_price(con, code, new)
+        done.append(code)
+    wait += [c for c, _ in todo[max_full:]]
+    if not skipped and fail < len(stocks) * 0.05:
+        db.log_put(con, "events", today_int(), len(done) + n_div, True)
+    con.commit()
+    return (f"核對 {len(stocks) - fail - skipped}／{len(stocks)} 檔，新增現金股利 {n_div} 筆"
+            + (f"；分割／股票股利還原 {len(done)} 檔：{'、'.join(done)}" if done else "")
+            + (f"；Yahoo 還沒還原完，下次再試：{'、'.join(wait)}" if wait else "")
+            + ("；沒核對完，下次再試" if skipped else ""))
+
+
+def _days(d):
+    return date(d // 10000, d // 100 % 100, d % 100).toordinal()
 
 
 def update_new_prices(con, log=print, max_n=40):

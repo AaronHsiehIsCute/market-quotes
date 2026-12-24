@@ -39,6 +39,8 @@ def cmd_update(a):
     if a.quick:
         fetch.update_prices_quick(con, log)
     else:
+        msg = fetch.update_events(con, log)       # 先補分割與股利（整份核對），再補股價
+        log(f"  股利與分割：{msg or '今天已核對過'}")
         fetch.update_prices_full(con, log)
     fetch.update_chips(con, log, refill_dealer=True)
     fetch.update_margin(con, log)
@@ -69,6 +71,16 @@ def cmd_prices(a):
     con = db.connect()
     log("[1/3] 最新收盤")
     fetch.update_prices_quick(con, log)
+    # 股利與分割：每天只在傍晚後那次核對（約 1 分鐘），不拖慢收盤更新；要在算清單和法人預報之前
+    hm = int(datetime.now().strftime("%H%M"))
+    if hm >= 1800 or hm < 800:              # 備援有時拖到半夜才跑
+        try:
+            msg = fetch.update_events(con, log)
+            if msg:
+                log(f"  股利與分割：{msg}")
+        except Exception as e:
+            con.rollback()
+            log(f"  [警告] 股利與分割這次沒補成：{type(e).__name__}: {e}")
     log("[2/3] 指數與 AI 合理價")
     fetch.update_index(con, log)
     volpace.update(con, log)
@@ -83,8 +95,7 @@ def cmd_prices(a):
         log(f"  [警告] 法人動向預報這次沒算成：{type(e).__name__}: {e}")
     # 月營收、季報、董監質押、財報公布日（E 標記）：13:40 那次趕時間不查，14:30 後（含晚上的備援）才補；
     # 平常只有幾個請求（約 30 秒），任何一項失敗都不影響收盤更新
-    hm = int(datetime.now().strftime("%H%M"))
-    if hm >= 1430 or hm < 800:              # 備援有時拖到半夜才跑
+    if hm >= 1430 or hm < 800:
         for name, job in (("月營收", lambda: "新增 {} 筆，最新月份 {}".format(*fetch.update_revenue(con, log, budget=120))),
                           ("季報", lambda: f"新增 {fetch.update_eps(con, log, budget=120)} 筆"),
                           ("新掛牌股價", lambda: fetch.update_new_prices(con, log)),
