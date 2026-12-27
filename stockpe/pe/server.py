@@ -5,7 +5,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import ailine, calc, cheap, chips, db, flowcast, live, rules, volpace, watch
+from . import ailine, calc, cheap, checkup, chips, db, flowcast, live, rules, volpace, watch
 
 WEB = db.ROOT / "web"
 LOCK = threading.Lock()      # 重算很吃 CPU，同時間只跑一份
@@ -91,6 +91,8 @@ class Handler(BaseHTTPRequestHandler):
                 if u.path == "/api/ailine":     # 大盤 AI 合理價線
                     d = ailine.compute(con)
                     return self._send(d or {"error": "尚無國際行情資料"}, status=200 if d else 404)
+                if u.path == "/api/checkup":       # 財報體檢（入選股、自選股；程式自動產生）
+                    return self._send(checkup.all_(con))
                 if u.path == "/api/flowcast":      # 法人動向預報（收盤更新時算好的檔）
                     d = flowcast.get()
                     return self._send(d or {"error": "尚無預報"}, status=200 if d else 404)

@@ -16,6 +16,7 @@ main{max-width:var(--shell);padding:0 0 60px} .grid{padding:8px} .grid>.card{scr
 #self{display:grid;grid-template-columns:minmax(260px,1fr) 2.2fr;gap:12px 40px} #sStat .st{grid-template-columns:repeat(4,1fr)}
 #sRead{grid-column:1/-1;display:grid;grid-template-columns:subgrid;row-gap:10px;padding-bottom:12px;border-bottom:1px solid var(--line)} #sRead.hide{display:none}
 #sRead p{margin:4px 0 0} #sRead ul{margin:0;padding-left:18px} #sRead li{margin:0 0 4px} #sRead small{color:var(--muted);font-size:var(--s1);margin-left:6px}
+#sRead .br{display:flex;flex-wrap:wrap;gap:2px 16px;margin:0 0 6px} #sRead .br b{font-variant-numeric:tabular-nums}
 #tPeers tr.me td{background:var(--sel)} table td b{font-weight:600}
 .chipsum i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
 .chipsum th:first-child{text-align:left} #fcl{display:flex;flex-wrap:wrap;gap:4px 16px;color:var(--ink2);margin-top:8px} #fcl:empty{display:none}
@@ -320,9 +321,15 @@ function renderSelf(){
     ['推估可信度', credit(acc.err), acc.err == null ? '季報不足，無法評估' : acc.err > 0.25 ? '推估常和季報差很多' : '依過去 8 季吻合程度'], ['現金殖利率', p(cur.dy, 2), '近 12 個月'],
     ['董監質押比', cur.pledge == null ? '–' : `<span class="${cur.pledge >= 0.3 ? 'warn' : ''}">${p(cur.pledge)}</span>`, cur.pledge == null ? '無資料' : cur.pledge >= 0.3 ? '偏高，下跌時可能有斷頭賣壓' : '']]);
 }
-// 財報解讀：結論在左、重點在右；沒有解讀的個股不顯示這一塊
+// 財報解讀（或程式自動的財報體檢）：結論在左、重點在右；兩種都沒有的個股不顯示這一塊
 function renderRead(){
   const n = READ[cur.code], el = $('#sRead'), q = (cur.state || {}).last_q; el.classList.toggle('hide', !n); if(!n) return;
+  if(n.auto){
+    el.innerHTML = `<div><b>財報體檢</b> <span class="tag">${esc(n.q)}</span><p>${esc(n.head)}</p><p class="note">程式依財報自動拆解，和去年同季比</p></div>
+      <div><p class="br">${n.br.map(([k, v]) => `<span>${esc(k)} <b>${esc(v)}</b></span>`).join('')}<span class="mut">億元</span></p>
+      <ul>${n.pts.map(([t, s]) => `<li>${esc(t)}<small>${esc(s)}</small></li>`).join('')}</ul></div>`;
+    return;
+  }
   el.innerHTML = `<div><b>財報解讀</b> <span class="tag">${esc(n.q)}</span><p>${esc(n.head)}</p><p class="note">${esc(n.src)}${q && q > n.q ? `；已有 ${esc(q)} 財報，這份還沒更新` : ''}</p></div>
     <ul>${n.pts.map(([t, s]) => `<li>${esc(t)}<small>${esc(s)}</small></li>`).join('')}</ul>`;
 }

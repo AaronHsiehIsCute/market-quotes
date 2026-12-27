@@ -145,7 +145,7 @@ const CUSTOM = [
   ['value20', '成交值', '近 20 日平均成交值（百萬）', 'x', r => r.value20 == null ? '–' : Math.round(r.value20).toLocaleString()],
   ['industry', '產業', '', 'x l', r => `<span class="mut">${esc(r.industry)}</span>`]];
 function note(r){
-  const a = r.gates ? whyNot(r) : [], n = readNow(r.code), b = (n ? [n.tag] : []).concat(warns(r));
+  const a = r.gates ? whyNot(r) : [], b = [readTag(r)].filter(Boolean).concat(warns(r));
   if(all) return `<div class="tags">${tagsOf(a, '')}${tagsOf(b, 'warn')}${st === 'custom' ? '' : tagsOf(r.signals || [], 'good')}</div>`;
   const t = a.concat(b); if(!t.length) return '';
   return `<span class="w${a.length ? ' bad' : ''}" title="${esc(t.join('\n'))}">${t.length > 1 ? `${t.length} 項・` : ''}${esc(t[0])}</span>`;
@@ -265,7 +265,7 @@ function draw(full){
   $('#sVal').innerHTML = rulerBig(V.rank) + '<div style="height:10px"></div>' + statGrid([['即時本益比', x(V.pe)], ['5 年中位', x(V.med)],
     [disc > 0 ? '比中位貴' : '折價', disc == null ? '–' : Math.abs(disc * 100).toFixed(0) + '%'], ['5 年位階', V.rank == null ? '–' : V.rank.toFixed(0) + '%'],
     ['官方本益比', x(V.PR[V.n]), '', '收盤 ÷ 已公布近 4 季 EPS'], ['常態本益比', x(r.pe_norm), '', '用近 5 年平均獲利率重算']]);
-  const n = readNow(cur.code), a = (n ? `<div class="al bad" title="${esc(n.q)} 財報解讀，內容見完整頁面">${esc(n.head)}</div>` : '') + (r.gates ? alerts(r) : ''); $('#sNotes').innerHTML = a; $('#sNotes').classList.toggle('hide', !a);
+  const n = readNow(cur.code), a = (n && (!n.auto || n.tag) ? `<div class="al bad" title="${esc(n.q)} 財報${n.auto ? '體檢' : '解讀'}，內容見完整頁面">${esc(n.auto && n.pts.length ? n.pts[0][0] : n.head)}</div>` : '') + (r.gates ? alerts(r) : ''); $('#sNotes').innerHTML = a; $('#sNotes').classList.toggle('hide', !a);
   const m = cur.months[cur.months.length - 1] || {};
   $('#sMore').innerHTML = statGrid([['EPS 上修', s.eps_rep > 0 && s.eps_est != null ? colored(s.eps_est / s.eps_rep - 1) : '–', '', '推估近 12 月 EPS 比已公布近 4 季高多少'],
     [`${m.ym ? +String(m.ym).slice(4) + ' 月' : ''}營收年增`, colored(m.yoy)], ['近 3 月營收年增', colored(r.yoy3)],

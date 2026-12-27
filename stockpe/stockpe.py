@@ -8,6 +8,7 @@
   python stockpe.py backtest          重跑回測，檢驗規則與各指標的歷史表現
   python stockpe.py screen [-n 30]    只看本益比歷史百分位的篩選（第一版）
   python stockpe.py stock 2317        單一個股的即時本益比摘要
+  python stockpe.py checkup [代號…]   財報體檢：最新一季獲利變化拆解與異常
   python stockpe.py ai [--refresh]     大盤 AI 合理價線與近期各因素貢獻（只當參考）
   python stockpe.py serve             啟動網頁介面 http://localhost:8765
 """
@@ -74,6 +75,7 @@ def cmd_update(a):
         log(f"  本益比篩選（淨利率基準=近{mq}季）：{len(rows)} 檔可計算")
     data = cheap.compute(con)
     log(f"  成長估值篩選：入選 {sum(1 for r in data['rows'] if r['status'] == 'pass')} 檔")
+    run_checkup(con, data["rows"])
     log("完成。")
 
 
@@ -133,7 +135,35 @@ def cmd_prices(a):
         calc.screen(con, mq=mq, use_cache=False)
     data = cheap.compute(con)
     log(f"  成長估值篩選：入選 {sum(1 for r in data['rows'] if r['status'] == 'pass')} 檔")
+    if hm >= 1430 or hm < 800:              # 要用剛算好的入選名單，所以放最後
+        run_checkup(con, data["rows"])
     log("完成。")
+
+
+def run_checkup(con, rows):
+    """財報體檢：補入選股與自選股的最新一季財報與增資類公告。失敗不影響更新。"""
+    from pe import checkup
+    t0 = time.time()
+    try:
+        msg = checkup.update(con, checkup.targets(con, rows), log)
+        log(f"  財報體檢：{msg or '沒有新的'}")
+        if ON_GITHUB and msg:
+            print(f"::notice::財報體檢 {time.time() - t0:.0f} 秒 {msg}", flush=True)
+    except Exception as e:
+        con.rollback()
+        log(f"  [警告] 財報體檢這次沒做成：{type(e).__name__}: {e}")
+
+
+def cmd_checkup(a):
+    """印出體檢結果；不給代號＝入選股裡有標籤的。--fetch 先補抓。"""
+    from pe import cheap, checkup, db
+    con = db.connect()
+    codes = a.codes or checkup.targets(con, cheap.get(con, 4)["rows"])
+    if a.fetch:
+        log(checkup.update(con, codes, log, budget=600) or "沒有新的")
+    for c in codes:
+        if a.codes or (checkup.judge(con, c) or {}).get("tag"):
+            print(checkup.text(con, c))
 
 
 def cmd_screen(a):
@@ -219,6 +249,9 @@ def main():
     w.add_argument("action", nargs="?", default="list", choices=("list", "add", "rm"))
     w.add_argument("codes", nargs="*", help="代號或名稱")
     w.set_defaults(f=cmd_watch)
+    ck = sub.add_parser("checkup", help="財報體檢：拆解最新一季獲利變化並挑出異常")
+    ck.add_argument("codes", nargs="*", help="代號；不給＝入選股與自選股裡有標籤的")
+    ck.add_argument("--fetch", action="store_true", help="先補抓財報與公告（會寫資料庫）"); ck.set_defaults(f=cmd_checkup)
     b = sub.add_parser("backtest"); b.set_defaults(f=cmd_backtest)
     k = sub.add_parser("stock"); k.add_argument("code")
     k.add_argument("--mq", type=int, default=4, choices=(1, 4)); k.set_defaults(f=cmd_stock)
@@ -234,7 +267,7 @@ def main():
     v = sub.add_parser("serve"); v.add_argument("--port", type=int, default=8765); v.set_defaults(f=cmd_serve)
     a = p.parse_args()
     # 會寫資料庫的指令：先確認本機資料庫是最新版（另一台更新過、還沒同步過來就等），寫完版本號 +1（見 pe/db.py）
-    writes = a.f in (cmd_update, cmd_prices, cmd_reportdates) or (a.f is cmd_ai and a.refresh)
+    writes = a.f in (cmd_update, cmd_prices, cmd_reportdates) or (a.f is cmd_ai and a.refresh) or (a.f is cmd_checkup and a.fetch)
     # 雲端主檔（GitHub release，見 pe/dbsync.py）：寫入前和雲端版對齊，寫完上傳
     if writes:
         from pe import db, dbsync

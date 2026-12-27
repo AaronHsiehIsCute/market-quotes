@@ -47,6 +47,10 @@ CREATE TABLE IF NOT EXISTS fetch_log(
 CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS report_dates(
   code TEXT, year INTEGER, season INTEGER, date INTEGER, PRIMARY KEY(code, year, season)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS reports(
+  code TEXT, year INTEGER, season INTEGER, at INTEGER, data TEXT, PRIMARY KEY(code, year, season));
+CREATE TABLE IF NOT EXISTS news(
+  code TEXT, date INTEGER, title TEXT, UNIQUE(code, date, title));
 """
 
 # ---- 兩台電腦共用一個資料庫檔（Google 雲端硬碟同步）時，避免舊版覆蓋新版 ----
