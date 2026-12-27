@@ -104,7 +104,7 @@ const readLoad = () => READP || (READP = fetch('/notes.json').then(r => r.ok ? r
 // 下一季財報的公布期限過後，清單就不再顯示舊的標籤（個股頁照樣看得到，會註明是哪一季）
 const readNow = code => { const n = READ[code], d = new Date(); return n && d.getFullYear() * 1e4 + (d.getMonth() + 1) * 100 + d.getDate() <= n.until ? n : null; };
 // 提醒：有解讀的，把「可能是一次性認列」換成查到的原因
-const warns = r => { const n = readNow(r.code); return (r.warnings || []).map(t => n && n.spike ? t.replace(/，可能是一次性認列$/, '：' + n.spike) : t); };
+const warns = r => { const n = readNow(r.code); return (r.warnings || []).filter(t => !(n && n.own && t.startsWith(n.own))).map(t => n && n.spike ? t.replace(/，可能是一次性認列$/, '：' + n.spike) : t); };
 const alerts = r => whyNot(r).map(t => `<div class="al bad">✕ <span>${esc(t)}</span></div>`).join('') +
   warns(r).map(t => `<div class="al">⚠ <span>${esc(t)}</span></div>`).join('') +
   (r.signals || []).map(t => `<div class="al ok">＋ <span>${esc(t)}</span></div>`).join('');

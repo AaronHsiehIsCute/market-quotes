@@ -862,6 +862,70 @@ def _days(d):
     return date(d // 10000, d // 100 % 100, d % 100).toordinal()
 
 
+def update_rights(con, log=print):
+    """現金增資（除權預告＋已除權）：新股股數與認購價，存 rights 表，只當提醒用。一天查一次。
+    四個來源各自獨立，某一個連不上就保留舊資料；全部成功才記為今天已查。"""
+    last = (db.log_get(con, "rights") or (0, 0, 0))[0]
+    if last == today_int():
+        return None
+    today = date.today()
+    t0 = min(date(last // 10000, last // 100 % 100, last % 100) if last else today, today) - timedelta(days=5 if last else 120)
+    num = lambda x: float(re.sub(r"[^0-9.]", "", str(x or "")) or 0)
+    roc = lambda s: int("".join(p.zfill(2) for p in re.findall(r"\d+", s))) + 19110000
+    get = lambda u: _request("GET", u, tries=3, timeout=60).json()
+
+    def twse_next():
+        return [(x["Code"], int(x["Date"]) + 19110000,
+                 num(x["SharesOffered"]) + num(x["SharesEmpOwner"]) + num(x["SharesholderOwner"]), num(x["SubscriptionPricePerShare"]))
+                for x in get("https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL")]
+
+    def tpex_next():
+        return [(x["SecuritiesCompanyCode"], int(x["ExRrightsExDividendDate"]) + 19110000,
+                 num(x["AllocatedForPublicUnderwriting"]) + num(x["SubscribedByEmployees"]) + num(x["SubscribedByExistingShareholders"]),
+                 0 if "註" in x["SubscriptionPricePerShare"] else num(x["SubscriptionPricePerShare"]))
+                for x in get("https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost")]
+
+    def twse_past():
+        j = get(f"https://www.twse.com.tw/rwd/zh/exRight/TWT49U?startDate={t0:%Y%m%d}&endDate={today:%Y%m%d}&response=json")
+        out = []
+        for x in j.get("data") or []:
+            if "權" not in x[6]:
+                continue
+            code, d = x[11].split(",")
+            time.sleep(0.6)
+            v = get(f"https://www.twse.com.tw/rwd/zh/exRight/TWT49UDetail?STK_NO={code}&T1={d}&response=json")["data"][0]
+            out.append((code, int(d), num(v[6]), num(v[7])))
+        return out
+
+    def tpex_past():
+        q = f"startDate={t0:%Y}%2F{t0:%m}%2F{t0:%d}&endDate={today:%Y}%2F{today:%m}%2F{today:%d}"
+        j = get(f"https://www.tpex.org.tw/www/zh-tw/bulletin/exDailyQ?{q}&response=json")
+        return [(x[1].strip(), roc(x[0]), num(x[15]), num(x[16])) for x in j["tables"][0]["data"]]
+
+    n, bad = 0, []
+    for job in (twse_past, tpex_past, twse_next, tpex_next):
+        try:
+            got = [r for r in job() if r[2] > 0]
+        except Exception as e:
+            bad.append(f"{job.__name__} {type(e).__name__}")
+            continue
+        for code, d, shares, price in got:
+            # 除權日更正或改期重辦（股數相同）：只留日期最晚的一筆，免得同一次增資算兩次
+            same = [x for x, m in con.execute("SELECT date, shares FROM rights WHERE code=? AND date<>?", (code, d))
+                    if abs(_days(x) - _days(d)) <= (180 if m == shares else 60)]
+            if any(x > d for x in same):
+                continue
+            for x in same:
+                if x < d:
+                    con.execute("DELETE FROM rights WHERE code=? AND date=?", (code, x))
+            con.execute("INSERT OR REPLACE INTO rights(code,date,shares,price) VALUES(?,?,?,?)", (code, d, shares, price or None))
+            n += 1
+    if not bad:
+        db.log_put(con, "rights", today_int(), n, True)
+    con.commit()
+    return f"現金增資 {n} 筆" + (f"；沒連上：{'、'.join(bad)}" if bad else "")
+
+
 def update_new_prices(con, log=print, max_n=40):
     """新掛牌（有營收、還沒有任何股價）的公司：抓整段股價歷史。快速更新只會在既有歷史後面加一天。"""
     have = {c for (c,) in con.execute("SELECT code FROM price")}

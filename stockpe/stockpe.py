@@ -53,6 +53,11 @@ def cmd_update(a):
     fetch.update_margin(con, log)
     fetch.update_index(con, log)
     fetch.update_insiders(con, log)
+    try:                                    # 只當提醒用，失敗不影響更新
+        log(f"  {fetch.update_rights(con, log) or '現金增資今天已查過'}")
+    except Exception as e:
+        con.rollback()
+        log(f"  [警告] 現金增資這次沒抓到：{type(e).__name__}: {e}")
     # 每次最多查 60 家（約 2–3 分鐘）；回補沒完成前不加上限的話，每次更新都會多跑 40 分鐘
     fetch.update_report_dates(con, log, max_n=60)
     from pe import ailine, flowcast, volpace
@@ -110,6 +115,7 @@ def cmd_prices(a):
                           ("季報", lambda: f"新增 {fetch.update_eps(con, log, budget=120)} 筆"),
                           ("新掛牌股價", lambda: fetch.update_new_prices(con, log)),
                           ("董監質押", lambda: fetch.update_insiders(con, log)),
+                          ("現金增資", lambda: fetch.update_rights(con, log)),
                           ("財報公布日", lambda: fetch.update_report_dates(con, log, max_n=60, max_streak=2))):
             t0 = time.time()
             try:

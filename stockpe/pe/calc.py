@@ -54,6 +54,87 @@ def split_factor(splits, avail):
     return f
 
 
+# 推估用的歷史 EPS 先調整再算（2026/12/27）：業外超出近 8 季常態的部分扣掉 CORE_WEIGHT，股數增加的換成最新股數。
+# 2020–2026 全市場 4.7 萬個季度：推估誤差中位數 10.79% → 10.25%，每一年都變準；
+# 選股前 10 名 3 個月超額兩段都略升。已公布的近四季 EPS 也照這樣調的話，前 30 名兩段都變差，所以只拿來提醒。
+CORE_WEIGHT = 0.7
+CORE_TAX = 0.85      # 業外波動換算成稅後的約略比例
+_QEND = {1: 331, 2: 630, 3: 930, 4: 1231}
+
+
+class EpsQ(dict):
+    """{(年,季): (單季EPS, 可得日)}，另外附上推估用的調整資料：
+    core[季]＝扣掉業外波動後的 EPS；shares[季]＝(當季平均股數, 期末股數)，已還原股票股利／分割。"""
+
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.core, self.shares = {}, {}
+
+    def adj(self, k, last):
+        """k 季 EPS 扣掉業外波動，並換成 last（當時最新一季）期末的股數。
+        只在股數增加時調整（增資、可轉債轉換）；股數減少的調整在驗證中反而變差。"""
+        e = self.core.get(k, self[k][0])
+        a, b = self.shares.get(k), self.shares.get(last)
+        if a and b:
+            g = a[0] / b[1]
+            if 0.4 < g < 0.99:
+                e *= g
+        return e
+
+
+def _attach_core(con, epsq, splits, where, args):
+    fin = defaultdict(dict)
+    for c, y, s, rv, no in con.execute("SELECT code,year,season,rev,nonop FROM fin_cum" + where, args):
+        fin[c][(y, s)] = (rv, no)
+    end = defaultdict(dict)
+    for c, y, s, eq, bps in con.execute("SELECT code,year,season,equity,bps FROM bs" + where, args):
+        if eq and bps and eq > 0 and bps > 0:
+            end[c][(y, s)] = eq / bps * split_factor(splits.get(c, ()), y * 10000 + _QEND[s])
+    for c, q in epsq.items():
+        E, F = end[c], {}
+        q.shares = {k: ((n + E.get(prev_q(k), n)) / 2, n) for k, n in E.items()}
+        for (y, s), v in fin[c].items():
+            p = (0, 0) if s == 1 else fin[c].get((y, s - 1))
+            if p and None not in v and None not in p and v[0] - p[0] > 0:
+                F[(y, s)] = (v[0] - p[0], v[1] - p[1])
+        for k in q:
+            if k not in F or k not in q.shares:
+                continue
+            ks, x = [], k
+            for _ in range(8):
+                if x in F:
+                    ks.append(F[x][1] / F[x][0])
+                x = prev_q(x)
+            if len(ks) >= 4:
+                over = F[k][1] - float(np.median(ks)) * F[k][0]
+                q.core[k] = q[k][0] - CORE_WEIGHT * CORE_TAX * over / q.shares[k][0]
+
+
+def pending_rights(con):
+    """已公告、最新季報還沒反映的現金增資：{代號: 新股 ÷ 現有股數}。
+    除權日在最新一季季底前 45 天之後才算；季報股數已經增加一半以上的視為已反映。"""
+    splits, end = defaultdict(list), defaultdict(dict)
+    for c, sd, ratio in con.execute("SELECT code,date,ratio FROM splits"):
+        splits[c].append((sd, ratio))
+    issues = con.execute("SELECT code,date,shares FROM rights WHERE shares>0").fetchall()
+    codes = {c for c, _, _ in issues}
+    for c, y, s, eq, bps in con.execute("SELECT code,year,season,equity,bps FROM bs"):
+        if c in codes and eq and bps and eq > 0 and bps > 0:
+            end[c][(y, s)] = eq * 1000 / bps * split_factor(splits.get(c, ()), y * 10000 + _QEND[s])
+    out = defaultdict(float)
+    for c, d, n in issues:
+        if not end[c]:
+            continue
+        k = max(end[c])
+        q = date(k[0], k[1] * 3, 28)
+        if (date(d // 10000, d // 100 % 100, d % 100) - q).days < -42:
+            continue
+        now, before = end[c][k], end[c].get(prev_q(k), end[c][k])
+        if now - before < n / 2:
+            out[c] += n / now
+    return dict(out)
+
+
 def load(con, code=None):
     """回傳 (rev, epsq)：
     rev[code][ym] = (營收千元, 可得日)；epsq[code][(年,季)] = (單季EPS, 可得日)。"""
@@ -75,13 +156,14 @@ def load(con, code=None):
                 d[k] = (e / split_factor(splits[c], av), av)
     epsq = {}
     for c, d in cum.items():
-        q = {}
+        q = EpsQ()
         for (y, s), (e, av) in d.items():
             if s == 1:
                 q[(y, s)] = (e, av)
             elif (y, s - 1) in d:
                 q[(y, s)] = (round(e - d[(y, s - 1)][0], 4), av)
         epsq[c] = q
+    _attach_core(con, epsq, splits, where, args)
     return rev, epsq
 
 
@@ -131,7 +213,7 @@ def _history(rev, epsq, R):
         if all(m in rev for m in ms):
             s = sum(rev[m][0] for m in ms)
             if s > 0:
-                e.append(epsq[k][0])
+                e.append(epsq.adj(k, R[-1]))
                 rv.append(s)
     return e, rv
 
@@ -174,7 +256,8 @@ def accuracy(errs, n=8):
 
 def compute_events(rev, epsq, mq=4):
     """在每個「新資訊公布日」重算一次狀態。
-    回傳 [(日期, 推估近12月EPS, 已公布近4季EPS, 推估月數, 最新營收月, 最新季報, 每元EPS, 常態EPS)]。"""
+    回傳 [(日期, 推估近12月EPS, 已公布近4季EPS, 推估月數, 最新營收月, 最新季報, 每元EPS, 常態EPS,
+    業外回到常態時的推估EPS（只供提醒）)]。"""
     rev_items = sorted(rev.items())
     q_items = sorted(epsq.items())
     dates = sorted({a for _, (_, a) in rev_items} | {a for _, (_, a) in q_items})
@@ -193,7 +276,7 @@ def compute_events(rev, epsq, mq=4):
         for k in reversed(R):
             ms = q_months(*k)
             if all(m in rev for m in ms):
-                num += epsq[k][0]
+                num += epsq.adj(k, R[-1])
                 den += sum(rev[m][0] for m in ms)
                 n += 1
                 if n == mq:
@@ -214,22 +297,23 @@ def compute_events(rev, epsq, mq=4):
             nden = sum(rev[m][0] for k in nq for m in q_months(*k))
             if nden > 0:
                 norm = sum(epsq[k][0] for k in nq) / nden * sum(rev[m][0] for m in window)
-        est = None
+        est = core = None
         est_m = 0
         if all(m in rev for m in window):
             groups = defaultdict(list)
             for m in window:
                 groups[q_of(m)].append(m)
-            total, ok = 0.0, True
+            total, over, ok = 0.0, 0.0, True
             for k, ms in groups.items():
                 rsum = sum(rev[m][0] for m in ms)
                 if k in Rset:
-                    if len(ms) == 3:
-                        total += epsq[k][0]
-                    else:   # 視窗只涵蓋該季部分月份：依營收占比分攤已公布 EPS
+                    part = 1.0
+                    if len(ms) < 3:   # 視窗只涵蓋該季部分月份：依營收占比分攤已公布 EPS
                         full = q_months(*k)
                         fsum = sum(rev[m][0] for m in full) if all(m in rev for m in full) else 0
-                        total += epsq[k][0] * (rsum / fsum if fsum > 0 else len(ms) / 3)
+                        part = rsum / fsum if fsum > 0 else len(ms) / 3
+                    total += epsq[k][0] * part
+                    over += (epsq[k][0] - epsq.core.get(k, epsq[k][0])) * part
                 elif ratio is None:
                     ok = False
                     break
@@ -237,8 +321,8 @@ def compute_events(rev, epsq, mq=4):
                     total += model.predict(rsum * 3 / len(ms)) * len(ms) / 3
                     est_m += len(ms)
             if ok and est_m <= MAX_EST_MONTHS:
-                est = total
-        events.append((t, est, rep, est_m, M, R[-1] if R else None, ratio, norm))
+                est, core = total, total - over / CORE_WEIGHT
+        events.append((t, est, rep, est_m, M, R[-1] if R else None, ratio, norm, core))
     return events
 
 

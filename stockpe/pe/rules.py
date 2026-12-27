@@ -20,6 +20,8 @@ MAX_OFF_HIGH = -0.25    # 距 52 週高點的下限
 WARN_EST_ERR = 0.25     # 近 8 季推估誤差（占近 4 季 EPS）超過此值就提醒；全市場中位數約 12%
 WARN_SPIKE = 2.0        # 單月營收達前 6 個月平均的幾倍就提醒
 WARN_PLEDGE = 0.3       # 董監（含關係人）質押股數 ÷ 持股；市場常用的警戒線，沒有歷史資料可回測
+WARN_CORE = 0.1     # 業外比平常多，墊高推估 EPS 一成以上才提醒
+WARN_RIGHTS = 0.03  # 現金增資新股占現有股數
 
 
 def gates(r):
@@ -91,6 +93,15 @@ def warnings(r):
         w.append(f"單月營收暴增 {r['spike']:.1f} 倍，可能是一次性認列")
     if r.get("pledge") is not None and r["pledge"] >= WARN_PLEDGE:
         w.append(f"董監質押比 {r['pledge'] * 100:.0f}%")
+    # 業外墊高、現金增資：只提醒，不影響入選與排名（拿來改本益比再選股，兩段回測都變差）
+    if r.get("eps_core") is not None and r.get("eps_est") and r["eps_est"] > 0:
+        if r["eps_core"] <= 0:
+            w.append("近一年獲利主要靠業外波動")
+        elif r["eps_est"] / r["eps_core"] - 1 >= WARN_CORE:
+            w.append(f"業外收益比平常多，扣掉多的部分本益比約 {r['price'] / r['eps_core']:.1f} 倍")
+    if r.get("rights") is not None and r["rights"] >= WARN_RIGHTS:
+        pe = f"，增資後本益比約 {r['pe_est'] * (1 + r['rights']):.1f} 倍" if r.get("pe_est") else ""
+        w.append(f"現金增資股數 +{r['rights'] * 100:.0f}%{pe}")
     return w
 
 

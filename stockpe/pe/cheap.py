@@ -4,14 +4,14 @@ from statistics import median
 
 import numpy as np
 
-from . import db, factors, rules
+from . import calc, db, factors, rules
 
 HIST = db.DATA_DIR / "history"
 
 PCT_KEYS = ("discount", "norm_disc", "revision", "yoy", "yoy3", "accel", "om", "gm", "om_chg", "nonop",
             "ret20", "ret60", "off_high", "gap3", "chip", "chip_f", "chip_t", "rel_ind",
             "dy", "est_err", "est_bias", "roe", "roe_chg", "surprise", "rev_surp", "mom12",
-            "m_util", "m_chg20", "short_ratio", "pledge")
+            "m_util", "m_chg20", "short_ratio", "pledge", "rights")
 
 
 def _cache(mq):
@@ -70,6 +70,7 @@ def compute(con, mq=4):
         f, t = p.chip20()
         r["chip_f"], r["chip_t"] = f, t
         r["chip"] = None if f is None else f + t
+        r["eps_core"] = p.ev[-1][8]
         r["prev"] = float(p.c[-2]) if len(p.c) > 1 and p.c[-2] > 0 else None     # 前一日收盤（算當日漲跌）
         rows.append(r)
     # 董監質押比（最新一個月）：沒有歷史資料、無法回測，只當提醒
@@ -78,8 +79,10 @@ def compute(con, mq=4):
                                 "(SELECT code, MAX(ym) ym FROM insiders GROUP BY code) m ON i.code=m.code AND i.ym=m.ym"):
         if h and h > 0:
             pledge[c] = p_ / h
+    rights = calc.pending_rights(con)
     for r in rows:
         r["pledge"] = pledge.get(r["code"])
+        r["rights"] = rights.get(r["code"])
     prev_date, prev = _prev_status(panels, rows)
     for r in rows:
         r["prev_status"], r["prev_rank"] = prev.get(r["code"], (None, None))
