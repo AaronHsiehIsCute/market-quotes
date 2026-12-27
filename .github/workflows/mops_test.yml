@@ -1,0 +1,11 @@
+name: mops-test
+on:
+  push:
+    paths: [mops_test.py]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q requests && python mops_test.py
