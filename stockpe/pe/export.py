@@ -48,7 +48,8 @@ def run(con, out=None, log=print, pages_only=False, ai_only=False):
         _dump(out / dst, (ROOT / "web" / src).read_bytes())
     # 沒有 404.html 時 Pages 會把找不到的網址都回首頁（200），網頁就分不出「這檔沒有資料」
     _dump(out / "404.html", "<!doctype html><meta charset=utf-8><title>找不到</title><p>找不到這個頁面</p>")
-    for f in ("common.css", "kchart.js", "river.js"):
+    json.loads((ROOT / "web" / "notes.json").read_text(encoding="utf-8"))      # 財報解讀是手寫檔：格式壞掉就在這裡停，不要傳上去
+    for f in ("common.css", "kchart.js", "river.js", "notes.json"):
         _dump(out / f, (ROOT / "web" / f).read_bytes())
     _dump(out / "common.js", "const STATIC = true;\n" + (ROOT / "web" / "common.js").read_text(encoding="utf-8"))
     fn = ROOT / "cloud" / "functions"

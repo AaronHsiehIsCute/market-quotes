@@ -98,8 +98,15 @@ function drawRiver(chart, cur, V, bands, noteEl){
 }
 // 提醒與加分訊號（選股頁面板、個股頁共用）；r＝清單列或 /api/peers 的 self
 const whyNot = r => (r.gates || []).concat(r.miss || [], r.status === 'not_cheap' ? ['本益比高於自身 5 年中位數'] : []);
+// 財報解讀（web/notes.json，Claude 每季讀財報與法說會簡報寫的結論）：r.code 對得到的才有
+let READ = {}, READP = null;
+const readLoad = () => READP || (READP = fetch('/notes.json').then(r => r.ok ? r.json() : {}).catch(() => ({})).then(d => READ = d));
+// 下一季財報的公布期限過後，清單就不再顯示舊的標籤（個股頁照樣看得到，會註明是哪一季）
+const readNow = code => { const n = READ[code], d = new Date(); return n && d.getFullYear() * 1e4 + (d.getMonth() + 1) * 100 + d.getDate() <= n.until ? n : null; };
+// 提醒：有解讀的，把「可能是一次性認列」換成查到的原因
+const warns = r => { const n = readNow(r.code); return (r.warnings || []).map(t => n && n.spike ? t.replace(/，可能是一次性認列$/, '：' + n.spike) : t); };
 const alerts = r => whyNot(r).map(t => `<div class="al bad">✕ <span>${esc(t)}</span></div>`).join('') +
-  (r.warnings || []).map(t => `<div class="al">⚠ <span>${esc(t)}</span></div>`).join('') +
+  warns(r).map(t => `<div class="al">⚠ <span>${esc(t)}</span></div>`).join('') +
   (r.signals || []).map(t => `<div class="al ok">＋ <span>${esc(t)}</span></div>`).join('');
 const statGrid = a => `<div class="st">${a.filter(Boolean).map(([k, v, sub, tip]) => `<div${tip ? ` title="${esc(tip)}"` : ''}><span>${k}</span><b>${v}</b>${sub ? `<small>${sub}</small>` : ''}</div>`).join('')}</div>`;
 const colored = (v, t) => v == null ? '–' : `<span class="${upDn(v)}">${t || spc(v)}</span>`;

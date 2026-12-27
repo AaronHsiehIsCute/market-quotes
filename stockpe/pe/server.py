@@ -13,7 +13,8 @@ PAGES = {"/": "cheap.html", "/cheap": "cheap.html", "/screen": "cheap.html",    
          "/stock": "stock.html", "/backtest": "backtest.html", "/chips": "chips.html",
          "/privacy": "privacy.html"}
 STATIC = {"/common.css": "text/css; charset=utf-8", "/common.js": "application/javascript; charset=utf-8",
-          "/kchart.js": "application/javascript; charset=utf-8", "/river.js": "application/javascript; charset=utf-8"}
+          "/kchart.js": "application/javascript; charset=utf-8", "/river.js": "application/javascript; charset=utf-8",
+          "/notes.json": "application/json; charset=utf-8"}        # 財報解讀（Claude 寫的結論）
 
 
 class Handler(BaseHTTPRequestHandler):

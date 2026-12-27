@@ -14,6 +14,8 @@ main{max-width:var(--shell);padding:0 0 60px} .grid{padding:8px} .grid>.card{scr
 #jump button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:7px 10px;color:var(--ink2)} #jump button.on{color:var(--ink);border-color:var(--accent);font-weight:600}
 #river,#pechart{height:430px} #revchart,#mgchart{height:560px} #chipchart{height:480px;margin-top:6px} #mgnchart{height:560px}
 #self{display:grid;grid-template-columns:minmax(260px,1fr) 2.2fr;gap:12px 40px} #sStat .st{grid-template-columns:repeat(4,1fr)}
+#sRead{grid-column:1/-1;display:grid;grid-template-columns:subgrid;row-gap:10px;padding-bottom:12px;border-bottom:1px solid var(--line)} #sRead.hide{display:none}
+#sRead p{margin:4px 0 0} #sRead ul{margin:0;padding-left:18px} #sRead li{margin:0 0 4px} #sRead small{color:var(--muted);font-size:var(--s1);margin-left:6px}
 #tPeers tr.me td{background:var(--sel)} table td b{font-weight:600}
 .chipsum i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
 .chipsum th:first-child{text-align:left} #fcl{display:flex;flex-wrap:wrap;gap:4px 16px;color:var(--ink2);margin-top:8px} #fcl:empty{display:none}
@@ -44,7 +46,7 @@ main{max-width:var(--shell);padding:0 0 60px} .grid{padding:8px} .grid>.card{scr
           <span id="mqWrap" title="用「月營收 × 每元營收貢獻的 EPS」推估尚未公布季報的月份">淨利率基準 <span class="seg" id="mqSeg"><button data-v="4" class="on" title="穩健">近 4 季平均</button><button data-v="1" title="敏感">最新 1 季</button></span></span></div>
         <details class="note"><summary>河流圖怎麼看</summary><p class="note" id="riverNote"></p></details>
       </div>
-      <div class="card c12" id="self"><div id="sNotes"></div><div id="sStat"></div></div>
+      <div class="card c12" id="self"><div id="sRead" class="hide"></div><div id="sNotes"></div><div id="sStat"></div></div>
       <div class="card c6" id="secC">
         <div class="ctl"><span class="seg" data-tab="c"><button data-v="i" class="on">三大法人</button><button data-v="m">融資融券</button><button data-v="d">每日明細</button></span><span class="sp"></span>
           <span class="seg" id="chipRange"><button data-v="20">20日</button><button data-v="60" class="on">60日</button><button data-v="120">120日</button><button data-v="250">1年</button></span></div>
@@ -151,7 +153,7 @@ async function loadPeers(code){
   const r = await fetch('/api/peers/' + code);
   if(!r.ok){ self = null; renderSelf(); $('#tPeers').innerHTML = '<tr><td class="mut">沒有同業資料</td></tr>'; return; }
   const P = await r.json(), m = P.median; if(!cur || cur.code !== code) return;
-  self = P.self || null; renderSelf();
+  self = P.self ? {...P.self, code} : null; renderSelf();
   const pc = x => x == null ? '<span class="mut">–</span>' : `<span class="${x > 0 ? 'up' : x < 0 ? 'down' : ''}">${x > 0 ? '+' : ''}${(x * 100).toFixed(1)}%</span>`;
   const p0 = x => x == null ? '<span class="mut">–</span>' : (x * 100).toFixed(1) + '%';
   const st = r => r.status === 'pass' ? `<span class="tag good">入選 #${r.rank}</span>` : r.mrank ? '<span class="tag">成長動能</span>' : '<span class="mut">–</span>';
@@ -279,7 +281,7 @@ async function loadStock(code){
   renderStock();
   if(kc) kc.setData(kRaw(cur));
   stockLive(); star();
-  loadPeers(code); loadChips(code);
+  loadPeers(code); loadChips(code); readLoad().then(() => { if(cur.code === code){ renderRead(); renderSelf(); } });
   $('#fcl').innerHTML = ''; fcastLine(code).then(h => { if(cur.code === code) $('#fcl').innerHTML = h; });
 }
 // 盤中即時價：資料庫還沒有今天時在最後加一天（推估 EPS 等沿用前一天），河流圖、K 線、上方數字一起更新
@@ -317,6 +319,12 @@ function renderSelf(){
     ['營益率變化', r.om_chg == null ? '–' : colored(r.om_chg, `${r.om_chg > 0 ? '+' : ''}${(r.om_chg * 100).toFixed(1)} 點`), '和去年同季比'], ['法人 20 日', colored(r.chip), '占成交量'],
     ['推估可信度', credit(acc.err), acc.err == null ? '季報不足，無法評估' : acc.err > 0.25 ? '推估常和季報差很多' : '依過去 8 季吻合程度'], ['現金殖利率', p(cur.dy, 2), '近 12 個月'],
     ['董監質押比', cur.pledge == null ? '–' : `<span class="${cur.pledge >= 0.3 ? 'warn' : ''}">${p(cur.pledge)}</span>`, cur.pledge == null ? '無資料' : cur.pledge >= 0.3 ? '偏高，下跌時可能有斷頭賣壓' : '']]);
+}
+// 財報解讀：結論在左、重點在右；沒有解讀的個股不顯示這一塊
+function renderRead(){
+  const n = READ[cur.code], el = $('#sRead'), q = (cur.state || {}).last_q; el.classList.toggle('hide', !n); if(!n) return;
+  el.innerHTML = `<div><b>財報解讀</b> <span class="tag">${esc(n.q)}</span><p>${esc(n.head)}</p><p class="note">${esc(n.src)}${q && q > n.q ? `；已有 ${esc(q)} 財報，這份還沒更新` : ''}</p></div>
+    <ul>${n.pts.map(([t, s]) => `<li>${esc(t)}<small>${esc(s)}</small></li>`).join('')}</ul>`;
 }
 function renderVal(){
   if(!V) return;
