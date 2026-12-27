@@ -22,7 +22,10 @@ tr.grp td{height:28px!important;background:var(--bg);color:var(--ink2);font:600 
 .w{display:block;max-width:190px;overflow:hidden;text-overflow:ellipsis;font:var(--s1) var(--f-ui);color:var(--warn)} .w.bad{color:var(--ink2)}
 td .tags{white-space:normal;min-width:220px;max-width:340px;padding:4px 0;font-family:var(--f-ui)}
 #side .card{border-width:0 0 1px;border-radius:0} #side .kchart{height:310px} #sIdx .kchart{height:420px}
-#side .hd{position:sticky;top:0;z-index:6} #sHead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px} #sHead .r{display:flex;align-items:center;gap:10px;white-space:nowrap}
+#side .hd{position:sticky;top:0;z-index:6} #sHead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px} #sHead .r{display:flex;align-items:center;gap:8px;white-space:nowrap}
+#sHead .go{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 14px;border:1px solid color-mix(in srgb,var(--accent) 55%,transparent);border-radius:6px;background:var(--sel);color:var(--accent);font-size:var(--s2);font-weight:600;transition:background .15s,color .15s}
+#sHead .go i{font-style:normal;transition:transform .15s} #sHead .go:hover{background:var(--accent);border-color:var(--accent);color:var(--surface);text-decoration:none} #sHead .go:hover i{transform:translateX(3px)}
+#sHead .x{width:34px;height:34px;padding:0;border-radius:6px;color:var(--ink2)} #sHead .x:hover{color:var(--ink)}
 #sRiver{height:270px} #sFc{display:flex;flex-wrap:wrap;gap:4px 16px;color:var(--ink2);margin-top:10px} #sFc:empty{display:none}
 #side .k-note{display:none} #sVal .st{grid-template-columns:repeat(6,1fr)} #sMore .st{grid-template-columns:repeat(4,1fr)} #sNotes{columns:2} #sNotes .al{break-inside:avoid}
 #more .on{color:var(--accent)}
@@ -239,7 +242,7 @@ const rowOf = code => by.get(code) || (scr[mq] || []).find(r => r.code === code)
 function head(code){
   const r = rowOf(code), w = now(r), on = watch.some(x => x.code === code);
   $('#sHead').innerHTML = `<div><div class="t">${editable || on ? `<button class="star${on ? ' on' : ''}" data-s="${code}" title="${on ? '移出自選' : '加入自選'}">${on ? '★' : '☆'}</button>` : ''}<h2>${esc(r.name)}</h2><span class="n i2">${code}</span><span class="mut">${r.market ? (r.market === 'sii' ? '上市' : '上櫃') + '・' : ''}${esc(r.industry || '')}</span></div>
-    <div class="px ${upDn(w.chg)}">${pxBlock(w.px, w.prev ? w.px - w.prev : null, w.prev)}</div></div><div class="r"><a href="/stock#${code}">完整頁面 →</a><button data-x title="回到大盤（Esc）">✕</button></div>`;
+    <div class="px ${upDn(w.chg)}">${pxBlock(w.px, w.prev ? w.px - w.prev : null, w.prev)}</div></div><div class="r"><a class="go" href="/stock#${code}" title="${esc(r.name)}的完整頁面：河流圖、財報解讀、法人、營收獲利">看完整分析<i>→</i></a><button class="x" data-x title="回到大盤（Esc）" aria-label="回到大盤">✕</button></div>`;
 }
 async function detail(code){
   if(!cache.has(code)){
@@ -265,7 +268,7 @@ function draw(full){
   $('#sVal').innerHTML = rulerBig(V.rank) + '<div style="height:10px"></div>' + statGrid([['即時本益比', x(V.pe)], ['5 年中位', x(V.med)],
     [disc > 0 ? '比中位貴' : '折價', disc == null ? '–' : Math.abs(disc * 100).toFixed(0) + '%'], ['5 年位階', V.rank == null ? '–' : V.rank.toFixed(0) + '%'],
     ['官方本益比', x(V.PR[V.n]), '', '收盤 ÷ 已公布近 4 季 EPS'], ['常態本益比', x(r.pe_norm), '', '用近 5 年平均獲利率重算']]);
-  const n = readNow(cur.code), a = (n && (!n.auto || n.tag) ? `<div class="al bad" title="${esc(n.q)} 財報${n.auto ? '體檢' : '解讀'}，內容見完整頁面">${esc(n.auto && n.pts.length ? n.pts[0][0] : n.head)}</div>` : '') + (r.gates ? alerts(r) : ''); $('#sNotes').innerHTML = a; $('#sNotes').classList.toggle('hide', !a);
+  const n = readNow(cur.code), a = (n && (!n.auto || n.tag) ? `<div class="al bad" title="${esc(n.q)} 財報${n.auto ? '體檢' : '解讀'}，內容見完整分析">${esc(n.auto && n.pts.length ? n.pts[0][0] : n.head)}</div>` : '') + (r.gates ? alerts(r) : ''); $('#sNotes').innerHTML = a; $('#sNotes').classList.toggle('hide', !a);
   const m = cur.months[cur.months.length - 1] || {};
   $('#sMore').innerHTML = statGrid([['EPS 上修', s.eps_rep > 0 && s.eps_est != null ? colored(s.eps_est / s.eps_rep - 1) : '–', '', '推估近 12 月 EPS 比已公布近 4 季高多少'],
     [`${m.ym ? +String(m.ym).slice(4) + ' 月' : ''}營收年增`, colored(m.yoy)], ['近 3 月營收年增', colored(r.yoy3)],
