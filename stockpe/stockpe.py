@@ -84,6 +84,11 @@ def cmd_prices(a):
     """只更新股價、指數、AI 合理價、近期法人與融資並重算清單。收盤後 13:40 起就能抓到當天收盤。"""
     from pe import db, fetch, ailine, calc, cheap, flowcast, volpace
     con = db.connect()
+    if a.chips:
+        days = fetch.tw_trading_days(con)
+        if days and days[-1] == fetch.today_int():
+            return chips_only(con)
+        log("還沒有今天的收盤價，改跑完整更新")
     notes = []                              # 補資料各步驟的耗時與結果，GitHub 上寫進公開摘要
     log("[1/3] 最新收盤")
     fetch.update_prices_quick(con, log)
@@ -139,6 +144,32 @@ def cmd_prices(a):
     if hm >= 1430 or hm < 800:              # 要用剛算好的入選名單，所以放最後
         run_checkup(con, data["rows"])
     log("完成。")
+
+
+def chips_only(con):
+    """只補三大法人（prices --chips）：股價、營收、估值 14:47 那次都有了，跳過，讓法人一公布就能上網。"""
+    from pe import fetch, cheap, flowcast
+    t0 = time.time()
+    fetch.update_chips(con, log, days=10)
+    try:
+        flowcast.update(con, log)
+    except Exception as e:
+        log(f"  [警告] 法人動向預報這次沒算成：{type(e).__name__}: {e}")
+    cheap.compute(con)                      # 清單的「法人近 20 日買超／賣超」
+    log(f"法人更新完成（{time.time() - t0:.0f} 秒）。")
+
+
+def cmd_wait(a):
+    """等當天的法人或融資公布（GitHub 的 wait.yml 用）：公布了就在 GITHUB_OUTPUT 寫 ready=true。"""
+    from pe import fetch
+    t = fetch.wait_ready(a.what, a.until, log)
+    name = {"chips": "三大法人", "margin": "融資融券"}[a.what]
+    msg = f"{name}公布時間：" + "、".join(f"{k} {v}" for k, v in t.items()) if t else f"{name}今天沒等到"
+    log(msg)
+    if ON_GITHUB:
+        print(f"::notice::{msg}", flush=True)
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+            f.write(f"ready={'true' if t else 'false'}\n")
 
 
 def run_checkup(con, rows):
@@ -244,7 +275,10 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     u = sub.add_parser("update"); u.add_argument("--quick", action="store_true"); u.set_defaults(f=cmd_update)
-    sub.add_parser("prices", help="只更新股價、指數、AI 合理價（收盤後 13:40 起）").set_defaults(f=cmd_prices)
+    pr = sub.add_parser("prices", help="只更新股價、指數、AI 合理價（收盤後 13:40 起）")
+    pr.add_argument("--chips", action="store_true", help="只補三大法人並重算預報與提醒（今天的收盤價已經有了才行）"); pr.set_defaults(f=cmd_prices)
+    wt = sub.add_parser("wait", help="等當天的法人或融資公布（GitHub 用）")
+    wt.add_argument("what", choices=("chips", "margin")); wt.add_argument("--until", type=int, default=2359, help="最晚等到（HHMM）"); wt.set_defaults(f=cmd_wait)
     s = sub.add_parser("screen")
     s.add_argument("-n", type=int, default=30)
     s.add_argument("--mq", type=int, default=4, choices=(1, 4), help="淨利率基準：近幾季")

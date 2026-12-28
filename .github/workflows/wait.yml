@@ -1,0 +1,49 @@
+name: wait
+
+# Asks TWSE and TPEx once a minute whether the day's data is out, then starts close.yml right away.
+#   chips  = institutional trades, started 14:47 Taipei by the Cloudflare Worker stockpe-timer -> close.yml mode "chips"
+#   margin = margin balances, started 20:30 Taipei -> close.yml full run (also evening revenue reports, dividends, splits)
+# The annotation of each run records the publication times. It never touches the database; on holidays it stops by itself.
+on:
+  workflow_dispatch:
+    inputs:
+      what:
+        type: choice
+        options: [chips, margin]
+        default: chips
+
+permissions:
+  contents: read
+  actions: write        # to start close.yml
+
+concurrency:
+  group: wait-${{ inputs.what }}
+  cancel-in-progress: true
+
+jobs:
+  wait:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      TZ: Asia/Taipei
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install
+        run: pip install -q -r stockpe/requirements.txt
+
+      - name: Wait for the data
+        id: wait
+        working-directory: stockpe
+        run: python stockpe.py wait ${{ inputs.what }} --until ${{ inputs.what == 'chips' && '1900' || '2330' }}
+
+      - name: Start the update
+        if: steps.wait.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run close.yml -f mode=${{ inputs.what == 'chips' && 'chips' || 'full' }}

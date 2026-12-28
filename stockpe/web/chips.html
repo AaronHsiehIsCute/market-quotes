@@ -218,7 +218,7 @@ function fcTip(r){
 function fcRender(){
   if(!FC || !FC.lists) return;
   $('#fcBody').classList.remove('hide'); $('#fcNone').classList.add('hide'); $('#rFcL').classList.remove('hide');
-  $('#fcSub').textContent = `資料 ${dstr(FC.d)}，每個交易日晚上更新`;
+  $('#fcSub').textContent = `資料 ${dstr(FC.d)}，證交所公布後自動更新`;
   const li = (t, k, c) => `<div><h4 style="color:var(--${c})">${t}</h4>` + (FC.lists[rWho][k].map(x =>
     `<a data-c="${x.code}" title="${x.code}"><span>${esc(x.name)}</span><span class="pb"><i style="width:${Math.round(x.p * 100)}%;background:var(--${c})"></i></span><span class="pc">${Math.round(x.p * 100)}%</span></a>`).join('') || '<span class="mut">–</span>') + '</div>';
   $('#fcLists').innerHTML = li('可能繼續買', 'buy', 'up') + li('可能轉為賣超', 'stop', 'down');

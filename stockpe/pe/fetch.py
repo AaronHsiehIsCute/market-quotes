@@ -291,28 +291,39 @@ def fetch_mis_quotes(rows):
 
 
 # ---------- 三大法人買賣超 ----------
-def fetch_chips(d):
-    """某一交易日全市場三大法人買賣超股數。回傳 {code: (外資, 投信, 自營商)}；失敗回傳 None。
-    外資含外資自營商（與證交所「外資及陸資」合計一致）；自營商為自行買賣＋避險合計。"""
-    out = {}
-    r = _request("GET", f"https://www.twse.com.tw/rwd/zh/fund/T86?date={d}&selectType=ALLBUT0999&response=json")
+def _chips_twse(d, tries=4):
+    """上市：{code: (外資, 投信, 自營商)}；還沒公布或失敗回傳 None。"""
+    r = _request("GET", f"https://www.twse.com.tw/rwd/zh/fund/T86?date={d}&selectType=ALLBUT0999&response=json", tries=tries)
     try:
         j = r.json()
-        if j.get("stat") != "OK":
-            return None
-        for x in j["data"]:
-            out[x[0].strip()] = ((_num(x[4]) or 0) + (_num(x[7]) or 0), _num(x[10]) or 0, _num(x[11]) or 0)
-    except (AttributeError, ValueError, KeyError, IndexError):
+        out = {x[0].strip(): ((_num(x[4]) or 0) + (_num(x[7]) or 0), _num(x[10]) or 0, _num(x[11]) or 0) for x in j["data"]}
+        return out if j.get("stat") == "OK" and len(out) >= MIN_ROWS else None
+    except (AttributeError, ValueError, KeyError, IndexError, TypeError):
         return None
+
+
+def _chips_tpex(d, tries=4):
+    """上櫃：格式同上。"""
     s = str(d)
     r = _request("GET", "https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade"
-                        f"?date={s[:4]}/{s[4:6]}/{s[6:]}&type=Daily&sect=EW&response=json")
+                        f"?date={s[:4]}/{s[4:6]}/{s[6:]}&type=Daily&sect=EW&response=json", tries=tries)
     try:
-        for x in r.json()["tables"][0]["data"]:
-            out[x[0].strip()] = (_num(x[10]) or 0, _num(x[13]) or 0, _num(x[22]) or 0)
-    except (AttributeError, ValueError, KeyError, IndexError):
-        pass
-    return out
+        out = {x[0].strip(): (_num(x[10]) or 0, _num(x[13]) or 0, _num(x[22]) or 0) for x in r.json()["tables"][0]["data"]}
+        return out if len(out) >= MIN_ROWS else None
+    except (AttributeError, ValueError, KeyError, IndexError, TypeError):
+        return None
+
+
+MIN_ROWS = 300      # 一個市場少於這個檔數就當作還沒公布完
+
+
+def fetch_chips(d):
+    """某一交易日全市場三大法人買賣超股數。回傳 {code: (外資, 投信, 自營商)}；失敗回傳 None。
+    外資含外資自營商（與證交所「外資及陸資」合計一致）；自營商為自行買賣＋避險合計。
+    上市、上櫃公布時間不同，缺一個就當失敗：只存一半的話那天會被當成已有資料，另一半永遠補不回來。"""
+    a = _chips_twse(d)
+    b = _chips_tpex(d) if a else None
+    return {**a, **b} if b else None
 
 
 CHIPS_START = 20210101      # 法人買賣超保留的起始日（回測用）
@@ -330,8 +341,8 @@ def tw_trading_days(con):
     return [d for d, v in zip(p["d"], p["v"]) if v]
 
 
-# 當天資料最早可用時間（hhmm）：法人買賣超約 15:00–16:00、融資融券 21:30 後。之前不抓當天，免得每次都記一筆失敗。
-CHIPS_READY, MARGIN_READY = 1600, 2140
+# 當天資料最早可能公布的時間（hhmm）。之前不抓當天，免得每次都記一筆失敗。實際幾點公布由 wait_ready 每分鐘去問。
+CHIPS_READY, MARGIN_READY = 1445, 2030
 
 
 def _not_yet(dates, ready):
@@ -468,28 +479,69 @@ def update_otc_index(con, log=print):
 
 
 # ---------- 融資融券 ----------
-def fetch_margin(d):
-    """某一交易日全市場融資餘額、融資限額、融券餘額（張）。回傳 {code: (資餘, 資限額, 券餘)}；失敗回傳 None。"""
-    out = {}
-    r = _request("GET", f"https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?date={d}&selectType=ALL&response=json")
+def _margin_twse(d, tries=4):
+    """上市：{code: (資餘, 資限額, 券餘)}；還沒公布或失敗回傳 None。"""
+    r = _request("GET", f"https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?date={d}&selectType=ALL&response=json", tries=tries)
     try:
         j = r.json()
         if j.get("stat") != "OK":
             return None
         t = next(t for t in j["tables"] if t.get("data") and len(t["data"]) > 100)
-        for x in t["data"]:
-            out[x[0].strip()] = (_num(x[6]), _num(x[7]), _num(x[12]))
-    except (AttributeError, ValueError, KeyError, IndexError, StopIteration):
+        out = {x[0].strip(): (_num(x[6]), _num(x[7]), _num(x[12])) for x in t["data"]}
+        return out if len(out) >= MIN_ROWS else None
+    except (AttributeError, ValueError, KeyError, IndexError, StopIteration, TypeError):
         return None
+
+
+def _margin_tpex(d, tries=4):
+    """上櫃：格式同上。"""
     s = str(d)
-    time.sleep(1.5)
-    r = _request("GET", f"https://www.tpex.org.tw/www/zh-tw/margin/balance?date={s[:4]}/{s[4:6]}/{s[6:]}&response=json")
+    r = _request("GET", f"https://www.tpex.org.tw/www/zh-tw/margin/balance?date={s[:4]}/{s[4:6]}/{s[6:]}&response=json", tries=tries)
     try:
-        for x in r.json()["tables"][0]["data"]:
-            out[x[0].strip()] = (_num(x[6]), _num(x[9]), _num(x[14]))
-    except (AttributeError, ValueError, KeyError, IndexError):
-        pass
-    return out
+        out = {x[0].strip(): (_num(x[6]), _num(x[9]), _num(x[14])) for x in r.json()["tables"][0]["data"]}
+        return out if len(out) >= MIN_ROWS else None
+    except (AttributeError, ValueError, KeyError, IndexError, TypeError):
+        return None
+
+
+def fetch_margin(d):
+    """某一交易日全市場融資餘額、融資限額、融券餘額（張）。回傳 {code: (資餘, 資限額, 券餘)}；缺一個市場或失敗回傳 None。"""
+    a = _margin_twse(d)
+    if a:
+        time.sleep(1.5)
+    b = _margin_tpex(d) if a else None
+    return {**a, **b} if b else None
+
+
+# ---------- 等當天資料公布（GitHub 的 wait.yml 用）----------
+def wait_ready(what, until, log=print, every=60):
+    """每分鐘問一次證交所、櫃買，當天的資料兩邊都公布了就回傳 {市場: "HH:MM:SS"}；到 until（hhmm）還沒有、或今天休市回傳 None。
+    what：chips（三大法人）、margin（融資融券）。不碰資料庫。"""
+    d = today_int()
+    src = {"chips": {"上市": _chips_twse, "上櫃": _chips_tpex}, "margin": {"上市": _margin_twse, "上櫃": _margin_tpex}}[what]
+    seen, opened, n = {}, False, 0
+    while True:
+        t0 = time.time()
+        for k, f in src.items():
+            if k not in seen and f(d, tries=1):
+                seen[k] = datetime.now().strftime("%H:%M:%S")
+                log(f"  {k}已公布（{seen[k]}，第 {n + 1} 次查詢）")
+        if len(seen) == len(src):
+            return seen
+        hm = int(datetime.now().strftime("%H%M"))
+        if hm >= until:
+            return None
+        if not opened and hm >= 1530:           # 收盤行情 13:55 左右就有；這時還沒有就是休市
+            r = _request("GET", f"https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date={d}&type=MS&response=json")
+            try:
+                opened = r.json().get("stat") == "OK"
+            except (AttributeError, ValueError):
+                opened = True                   # 連線問題不能當休市
+            if not opened:
+                log("  今天休市，不用等")
+                return None
+        n += 1
+        time.sleep(max(5, every - (time.time() - t0)))
 
 
 def update_margin(con, log=print, days=22, since=None):
