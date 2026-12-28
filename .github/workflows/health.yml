@@ -1,0 +1,47 @@
+name: health
+
+# Monthly check that the stockpe methods still work (screening rules, flow forecast, AI fair value) and that no data
+# source has silently stopped. Read-only: it downloads the database, never uploads. When something crosses its limit it
+# opens an issue that mentions the owner, and GitHub emails it; when everything is fine it stays quiet.
+# If the check itself crashes, the run fails and GitHub emails that instead. Limits and reasons: stockpe/pe/health.py.
+on:
+  workflow_dispatch:
+    inputs:
+      test:
+        description: Send a test notification
+        type: boolean
+        default: false
+  schedule:
+    - cron: '23 2 15 * *'     # the 15th, 10:23 Taipei or a few hours later (after the 10th revenue deadline)
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TZ: Asia/Taipei
+      PYTHONIOENCODING: utf-8
+      STOCKPE_PC: github
+      GITHUB_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        working-directory: stockpe
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install
+        run: pip install -q -r requirements.txt
+
+      - name: Download database
+        run: python -m pe.dbsync pull
+
+      - name: Check
+        run: python stockpe.py health --notify ${{ inputs.test && '--test' || '' }}

@@ -8,6 +8,7 @@
   python stockpe.py backtest          重跑回測，檢驗規則與各指標的歷史表現
   python stockpe.py screen [-n 30]    只看本益比歷史百分位的篩選（第一版）
   python stockpe.py stock 2317        單一個股的即時本益比摘要
+  python stockpe.py health            每月健檢：規則、預報、AI 合理價還準不準，資料有沒有停更（只讀）
   python stockpe.py checkup [代號…]   財報體檢：最新一季獲利變化拆解與異常
   python stockpe.py ai [--refresh]     大盤 AI 合理價線與近期各因素貢獻（只當參考）
   python stockpe.py serve             啟動網頁介面 http://localhost:8765
@@ -154,6 +155,17 @@ def run_checkup(con, rows):
         log(f"  [警告] 財報體檢這次沒做成：{type(e).__name__}: {e}")
 
 
+def cmd_health(a):
+    """每月健檢；--notify 有變差的項目就開 GitHub issue 通知（雲端用）。"""
+    from pe import db, health
+    res = health.run(db.connect(), lambda m: None)
+    log(health.text(res))
+    if ON_GITHUB:
+        print("::notice::" + health.text(res).replace("\n", "%0A"), flush=True)
+    if a.notify:
+        health.notify(res, log, test=a.test)
+
+
 def cmd_checkup(a):
     """印出體檢結果；不給代號＝入選股裡有標籤的。--fetch 先補抓。"""
     from pe import cheap, checkup, db
@@ -249,6 +261,9 @@ def main():
     w.add_argument("action", nargs="?", default="list", choices=("list", "add", "rm"))
     w.add_argument("codes", nargs="*", help="代號或名稱")
     w.set_defaults(f=cmd_watch)
+    he = sub.add_parser("health", help="每月健檢：方法還準不準、資料有沒有停更")
+    he.add_argument("--notify", action="store_true", help="有變差的項目就開 GitHub issue（要有 GITHUB_TOKEN）")
+    he.add_argument("--test", action="store_true", help="搭配 --notify：不管結果都送一則測試通知"); he.set_defaults(f=cmd_health)
     ck = sub.add_parser("checkup", help="財報體檢：拆解最新一季獲利變化並挑出異常")
     ck.add_argument("codes", nargs="*", help="代號；不給＝入選股與自選股裡有標籤的")
     ck.add_argument("--fetch", action="store_true", help="先補抓財報與公告（會寫資料庫）"); ck.set_defaults(f=cmd_checkup)
