@@ -426,7 +426,7 @@ function volInfo(raw, i, live){
     r = v / paceFrac(raw.pace, raw.liveVT) / raw.pace.avg; est = r * avg;
   } else if(live && raw.pace) r = v / raw.pace.avg;
   return {r, est, v, lab: VOL_LEVELS.find(x => r >= x[0])[1], pre: est && raw.liveVT < 100000 ? '初估' : '預估',
-    tip: est ? '照近 20 個交易日的盤中節奏，用目前的累積成交金額估今天全日量，約每 5 分鐘更新' : '和前 20 個交易日的平均成交金額比'};
+    tip: est ? '照近 20 個交易日的盤中節奏，用目前的累積成交金額估今天全日量' : '和前 20 個交易日的平均成交金額比'};
 }
 function volNote(raw, i, live){
   const V = volInfo(raw, i, live); if(!V) return '';
