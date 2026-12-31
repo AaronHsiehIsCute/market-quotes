@@ -159,7 +159,7 @@ function renderHeader(active){
       <button type="button" id="themesw" role="switch" aria-label="深色模式">◐</button>
       <div id="acctHdr" class="acct-hdr"></div></div>
     <div id="mk"><button class="c" data-ix="TWII" title="看加權指數 K 線與 AI 合理價"><b>加權</b></button><button class="c" data-ix="TWOII" title="看櫃買指數 K 線"><b>櫃買</b></button>
-      <span class="c" id="mkAi"></span><span class="c" id="mkMa"></span><span class="c" id="mkVol"></span><span class="c mut" id="status">載入中…</span></div>
+      <span class="c" id="mkAi"></span><span class="c" id="mkVol"></span><span class="c mut" id="status">載入中…</span></div>
   </header><nav id="bn">${links}</nav>`);
   syncThemeSwitch();
   $('#themesw').addEventListener('click', () => setTheme(isDark() ? 'light' : 'dark'));
@@ -468,11 +468,6 @@ function mktStrip(){
     const g = L.gap == null ? R.c[n] / L.fair - 1 : L.gap;
     $('#mkAi').innerHTML = `AI 合理價 <span class="n">${Math.round(L.fair).toLocaleString()}</span><span class="i2">${g < 0 ? `加權低 <span class="n">${(-g * 100).toFixed(1)}%</span>` : '加權在上方'}</span>`;
     $('#mkAi').title = `${dstr(L.d)}${L.live ? ` ${L.t}` : L.provisional ? ' 暫定' : ''}；依國際股市、費半、利率、油價、美元、匯率、恐慌指數推出的大盤合理位置`;
-  }
-  if(n >= 240){
-    const m = R.c.slice(n - 239).reduce((a, x) => a + x, 0) / 240, d = R.c[n] / m - 1;
-    $('#mkMa').innerHTML = `年線 <span class="n ${upDn(d)}">${spc(d)}</span>${d < 0 ? '<span class="warn">宜降低持股</span>' : ''}`;
-    $('#mkMa').title = '加權指數和 240 日均線的距離。跌破年線時，回測的作法是只持有半倉';
   }
   const lv = R.liveD === R.d[n], V = R.v[n] > 0 ? volInfo(R, n, lv) : null;
   $('#mkVol').innerHTML = V ? `量能 <span class="n">${Math.round(V.est || V.v).toLocaleString()} 億</span><span class="i2">${V.est ? V.pre + '全日，' : ''}月均 <span class="n">${Math.round(V.r * 100)}%</span>・${V.lab}</span>` : '';
