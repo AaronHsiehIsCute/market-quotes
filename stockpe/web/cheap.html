@@ -117,7 +117,7 @@ renderHeader('/cheap');
 const WIDE = matchMedia('(min-width:901px)');
 let data = null, by = new Map(), st = 'pass', minDisc = 0, sortKey = 'rank', sortDir = 1, all = false, sel = null;
 let watch = [], editable = false, scr = {}, mq = 4;
-let LIVE = {}, shown = [], order = [], liveTick = null, asked = new Set(), askT = 0;
+let LIVE = {}, rowEl = new Map(), shown = [], order = [], liveTick = null, asked = new Set(), askT = 0;
 const SORT0 = {pass: ['rank', 1], mom: ['mrank', 1], fail: ['discount', 1], watch: ['_w', 1], custom: ['score', -1]};
 // 盤中即時價：資料庫還沒有今天的資料時才用；即時本益比、折價跟著價格換算（推估 EPS 盤中不變），入選狀態不變
 const lq = r => { const q = LIVE[r.code]; return q && data && q.d > data.asof ? q : null; };
@@ -208,7 +208,7 @@ function render(){
     const g = grouped && r.tier !== tier ? `<tr class="grp"><td colspan="${cols}">${TIER[tier = r.tier]}</td></tr>` : '';
     const mv = isNew(r) ? '<span class="new" title="本月新進">新</span>' : st === 'watch' && isOut(r) ? '<span class="out" title="本月掉出入選">出</span>' : '';
     return `${g}<tr class="click${r.code === sel ? ' on' : ''}" data-c="${r.code}"><td class="l a">${star(r.code)}${ranked ? `<span class="rk">${r[rk] ?? ''}</span>` : ''}<a class="nm" href="/stock#${r.code}">${esc(r.name)}</a><span class="cd">${r.code}</span>${mv}</td>
-    <td class="b"><b>${num(w.px)}</b> <span class="${upDn(w.chg)}">${w.chg == null ? '' : spc(w.chg)}</span></td><td class="d">${discTxt(w.disc)}</td>
+    <td class="b">${pxCell(w)}</td><td class="d">${discTxt(w.disc)}</td>
     <td class="l e">${ruler(r.pct)}</td><td class="l f">${note(r)}</td>` +
       extra.map(([, , , c, f]) => `<td class="${c}">${f(r, w)}</td>`).join('') + (wide && last[0] === 'industry' ? '' : `<td class="g">${last[3](r)}</td>`) + '</tr>'; }).join('') +
     (out.length > 500 ? `<tr class="msg"><td colspan="${cols}" class="mut">只列前 500 檔，可用「篩選」縮小範圍</td></tr>` : '') +
@@ -216,9 +216,21 @@ function render(){
       <td colspan="${cols - 1}" class="l f mut">資料不足，無法計算（上市未滿一年、近期沒有成交或缺少季報）</td></tr>`).join('') ||
     `<tr class="msg"><td colspan="${cols}" class="mut" style="text-align:center;padding:28px">${st === 'watch' && !watch.length
       ? (editable ? '還沒有自選股。在上方輸入代號，或在其他清單點 ☆ 加入。' : '目前沒有自選股。') : '沒有符合條件的個股'}</td></tr>`;
+  rowEl = new Map([...$('#tbl tbody').querySelectorAll('tr[data-c]')].map(t => [t.dataset.c, t]));
   const nf = (minDisc ? 1 : 0) + ['#fNoWarn', '#fHigh'].filter(x => $(x).checked).length + ($('#fInd').value ? 1 : 0);
   $('#bMore').textContent = nf ? `篩選・${nf}` : '篩選'; $('#bMore').classList.toggle('on', nf > 0 || !$('#more').classList.contains('hide'));
   $('#bAll').classList.toggle('on', all); document.body.classList.toggle('all', all);
+}
+const pxCell = w => `<b>${num(w.px)}</b> <span class="${upDn(w.chg)}">${w.chg == null ? '' : spc(w.chg)}</span>`;
+// 盤中報價：只改有變動那幾檔的股價、折價（展開全部欄位時還有本益比），不重畫整張表
+function patch(codes){
+  const set = (td, h) => { if(td && td.innerHTML !== h) td.innerHTML = h; }, wide = all && WIDE.matches;
+  for(const c of codes){
+    const tr = rowEl.get(c), r = tr && (st === 'custom' ? (scr[mq] || []).find(x => x.code === c) : by.get(c)); if(!r) continue;
+    const w = now(st === 'custom' ? {...r, prev: (by.get(c) || {}).prev} : r);
+    set(tr.querySelector('td.b'), pxCell(w)); set(tr.querySelector('td.d'), discTxt(w.disc));
+    if(wide) set(tr.querySelector('td.x'), EXTRA[0][4](r, w));
+  }
 }
 async function loadScreen(){
   $('#loading').classList.remove('hide'); $('#tbl tbody').innerHTML = '';
@@ -253,21 +265,23 @@ async function detail(code){
   }
   if(sel !== code) return;
   const fresh = !cur || cur.code !== code; cur = cache.get(code);
-  if(LIVE[code] && cur.dates.length) mergeStock(cur, LIVE[code]);
+  if(LIVE[code] && cur.dates.length && mergeStock(cur, LIVE[code])) cur.liveS = LIVE[code].s + '/' + LIVE[code].c;
   if(!cur.dates.length){ $('#sVal').innerHTML = '<span class="mut">尚無股價資料</span>'; return; }
   if(fresh) $('#side').scrollTop = 0;
   draw(true);
   $('#sFc').innerHTML = ''; fcastLine(code).then(h => { if(sel === code) $('#sFc').innerHTML = h; });
   if(liveTick && LIVE_OPEN && !LIVE[code]) liveTick();
 }
-function draw(full){
-  const r = rowOf(cur.code), V = peCalc(cur, 5), s = cur.state || {}, acc = cur.accuracy || {};
+let peKey = '';
+function draw(full){      // full：換股票；'live'：盤中報價，只換 K 線最後一根與數字，河流圖等本益比變了 0.1 才重畫
+  const r = rowOf(cur.code), V = peCalc(cur, 5), live = full === 'live', s = cur.state || {}, acc = cur.accuracy || {};
   kc = kc || new KChart($('#sK'), {volUnit: '張'});
-  if(full) kc.setData(kRaw(cur)); else { kc.raw = kRaw(cur); kc.refresh(); }
+  if(full === true) kc.setData(kRaw(cur)); else { kc.raw = kRaw(cur); live ? kc.live() : kc.refresh(); }
   const disc = V.pe != null && V.med ? V.pe / V.med - 1 : null, x = v => v == null ? '–' : v.toFixed(1) + 'x', p = v => v == null ? '–' : (v * 100).toFixed(1) + '%';
   $('#sVal').innerHTML = rulerBig(V.rank) + '<div style="height:10px"></div>' + statGrid([['即時本益比', x(V.pe)], ['5 年中位', x(V.med)],
     [disc > 0 ? '比中位貴' : '折價', disc == null ? '–' : Math.abs(disc * 100).toFixed(0) + '%'], ['5 年位階', V.rank == null ? '–' : V.rank.toFixed(0) + '%'],
     ['官方本益比', x(V.PR[V.n]), '', '收盤 ÷ 已公布近 4 季 EPS'], ['常態本益比', x(r.pe_norm), '', '用近 5 年平均獲利率重算']]);
+  const pk = cur.code + (V.pe == null ? '' : V.pe.toFixed(1)); if(live && pk === peKey) return; peKey = pk;
   const n = readNow(cur.code), a = (n && (!n.auto || n.tag) ? `<div class="al bad" title="${esc(n.q)} 財報${n.auto ? '體檢' : '解讀'}，內容見完整分析">${esc(n.auto && n.pts.length ? n.pts[0][0] : n.head)}</div>` : '') + (r.gates ? alerts(r) : ''); $('#sNotes').innerHTML = a; $('#sNotes').classList.toggle('hide', !a);
   const m = cur.months[cur.months.length - 1] || {};
   $('#sMore').innerHTML = statGrid([['EPS 上修', s.eps_rep > 0 && s.eps_est != null ? colored(s.eps_est / s.eps_rep - 1) : '–', '', '推估近 12 月 EPS 比已公布近 4 季高多少'],
@@ -351,17 +365,27 @@ onTheme(() => { if(cur) draw(); });
 if(typeof ResizeObserver !== 'undefined') new ResizeObserver(() => river && river.resize()).observe($('#side'));
 function save(){ try { sessionStorage.setItem('pick', JSON.stringify({st, sel, all})); } catch(e) {} }
 
+function onLive(j){
+  const ch = [...j.ch].filter(c => /^\d{4}$/.test(c)); if(!ch.length) return;
+  ch.forEach(c => { LIVE[c] = j.q[c]; });
+  patch(ch);
+  const q = LIVE[sel]; if(!q || !WIDE.matches || all) return;
+  const w = now(rowOf(sel)), px = $('#sHead .px'); if(px){ px.className = 'px ' + upDn(w.chg); px.innerHTML = pxBlock(w.px, w.prev ? w.px - w.prev : null, w.prev); }
+  if(cur && cur.code === sel && cur.liveS !== q.s + '/' + q.c && mergeStock(cur, q)){ const first = !cur.liveS; cur.liveS = q.s + '/' + q.c; draw(first ? false : 'live'); }
+}
 function setData(d){
   data = d; by = new Map(d.rows.map(r => [r.code, r]));
   const inds = [...new Set(d.rows.map(r => r.industry))].sort(), keepInd = $('#fInd').value;
   $('#fInd').innerHTML = '<option value="">全部</option>' + inds.map(i => `<option>${esc(i)}</option>`).join('');
   $('#fInd').value = keepInd;
   render();
-  if(!liveTick) liveTick = livePoll(() => { const cs = [...new Set((sel ? [sel] : []).concat(shown))]; cs.forEach(c => asked.add(c)); return cs; }, j => {
-    if(!j.q || !Object.keys(j.q).length) return; LIVE = {...LIVE, ...j.q};
-    render();
-    if(sel && WIDE.matches && !all){ head(sel); if(cur && cur.code === sel && LIVE[sel] && mergeStock(cur, LIVE[sel])) draw(); }
-  });
+  if(!liveTick){
+    // 開著的個股和清單前 30 檔（首選、次選）每 5 秒，後面的每 15 秒
+    const ask = cs => { cs.forEach(c => asked.add(c)); return cs; };
+    const a = livePoll(() => ask([...new Set((sel ? [sel] : []).concat(shown.slice(0, 30)))]), onLive);
+    const b = livePoll(() => ask(shown.slice(30)), onLive, 15);
+    liveTick = () => { a(); b(); };
+  }
 }
 (async () => {
   let s = {}; try { s = JSON.parse(sessionStorage.getItem('pick')) || {}; } catch(e) {}

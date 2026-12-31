@@ -7,7 +7,7 @@
 - 每天的合理價只用到前一天為止的資料估計係數（walk-forward），沒有偷看未來。
 """
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
@@ -29,6 +29,8 @@ SERIES = [
     ("^KS11", "韓國綜合", True, False, 1),
     ("^N225", "日經225", True, False, 1),
 ]
+# 國際行情頁（pe/world.py）另外要的，不進 AI 合理價的模型
+EXTRA = [("TSM", "台積電 ADR", True, True, 1)]
 KEY = "m:"   # price 表中的代號前綴
 # 期貨、匯率的日 K 以紐約／倫敦「當地午夜」標時間，夏令、冬令差一小時。一律用夏令時差換成日期，兩季都落在正確那天；
 # 用 Yahoo 回傳的目前時差會在冬天把夏令期間整段算早一天（2026/12/14 修）。週末的是週日晚盤的盤中殘值，不用。
@@ -71,8 +73,12 @@ def fetch_series(sym, start=START):
 def update(con, log=print):
     fail = []
     now = datetime.now()
-    for sym, name, *_ in SERIES:
+    for sym, name, _, lag, _ in SERIES + EXTRA:
         p = fetch_series(sym)
+        # 美股、油價、匯率：台灣時間隔天 05:30 以後才收完。晚上更新時 Yahoo 最後一根是盤中價，不納入
+        while lag and p and p["d"] and now < datetime.strptime(str(p["d"][-1]), "%Y%m%d") + timedelta(days=1, hours=5, minutes=30):
+            for k in p:
+                p[k].pop()
         if not p or len(p["d"]) < 500:
             fail.append(name)
             continue

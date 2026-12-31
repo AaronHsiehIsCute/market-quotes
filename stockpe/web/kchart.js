@@ -168,6 +168,22 @@
       this.render();
       if(z) this.chart.dispatchAction({type: 'dataZoom', start: z.start, end: z.end});
     }
+    // 盤中報價：只換最後一根 K 棒那幾條資料，不動縮放、選取的線、滑鼠停著的那一根。多了一根（換日）才整張重畫
+    live(){
+      if(!this.raw || (this.drawMode && this.pend)) return;
+      const b = bars(this.raw, this.period), n = b.length, o = this.kb;
+      if(!n || o.length !== n || o[0].d !== b[0].d || o[n - 1].d !== b[n - 1].d || this.hasVol !== (!!this.raw.v && this.raw.v.some(x => x > 0))) return this.refresh();
+      this.kb = b; MA_ALL.forEach(k => this.kma[k] = ma(b, k));
+      if(this.aiMap) this.kai = b.map(x => this.aiMap.get(x.d) || null);
+      const up = css('--up'), down = css('--down'), s = [{id: 'K', data: b.map(x => [x.o, x.c, x.l, x.h])}];
+      MA_ALL.forEach(k => this.maOn.has(k) && s.push({name: 'MA' + k, data: this.kma[k]}));
+      if(this.kai && this.aiOn) s.push({name: 'AI區間下緣', data: this.kai.map(a => a && a[1])}, {name: 'AI區間', data: this.kai.map(a => a && +(a[2] - a[1]).toFixed(1))},
+        {name: 'AI 合理價', data: this.kai.map(a => a && a[0])});
+      if(this.hasVol) s.push({name: '成交量', data: b.map((x, i) => ({value: x.v, itemStyle: {color: x.c >= (i > 0 ? b[i - 1].c : x.o) ? up : down, opacity: 0.7}}))});
+      this.chart.setOption({series: s}, {lazyUpdate: true});      // 和下面的標籤合併成一次重畫
+      if((this.hv == null || this.hv >= n - 1) && !this.el.ma.matches(':hover')) this.hover(n - 1, true);
+      if(Date.now() - (this.vpAt || 0) > 60000) this.vpRefresh();
+    }
     // ---- 畫線紀錄 ----
     lkey(){ return 'klines:' + this.raw.key; }
     loadLines(){
@@ -308,18 +324,19 @@
       const end = () => { if(t) clearTimeout(t.timer); t = null; };
       el.addEventListener('touchend', end); el.addEventListener('touchcancel', end);
     }
-    hover(i){
+    hover(i, lazy){
       const kb = this.kb; if(!kb.length) return;
       i = Math.max(0, Math.min(i, kb.length - 1));
+      this.hv = i;
       const x = kb[i], p = i > 0 ? kb[i - 1].c : x.o, ch = x.c - p, cls = ch > 0 ? 'up' : ch < 0 ? 'down' : '';
       const unit = this.period === 1 ? '' : this.period === 7 ? '（週）' : '（月）';
       const lv = this.raw.liveD && x.d === this.raw.liveD, vNa = lv && this.raw.v && this.raw.v[this.raw.v.length - 1] == null;
-      this.el.info.innerHTML = `<span><b>${dstr(x.d)}</b>${unit}${lv ? ` <span class="tag" title="${LIVE_OPEN ? '盤中即時價，約每分鐘更新' : '今天的最後成交價，正式收盤價每日更新後寫入'}">${LIVE_OPEN ? '盤中' : '今日'} ${this.raw.liveT}</span>` : ''}</span><span>開 <b>${x.o}</b></span><span>高 <b class="up">${x.h}</b></span>` +
+      this.el.info.innerHTML = `<span><b>${dstr(x.d)}</b>${unit}${lv ? ` <span class="tag" title="${LIVE_OPEN ? '盤中即時價' : '今天的最後成交價，正式收盤價每日更新後寫入'}">${LIVE_OPEN ? '盤中' : '今日'} ${this.raw.liveT}</span>` : ''}</span><span>開 <b>${x.o}</b></span><span>高 <b class="up">${x.h}</b></span>` +
         `<span>低 <b class="down">${x.l}</b></span><span>收 <b class="${cls}">${x.c}</b></span>` +
         `<span>漲跌 <b class="${cls}">${ch > 0 ? '+' : ''}${ch.toFixed(2)}（${ch > 0 ? '+' : ''}${(ch / p * 100).toFixed(2)}%）</b></span>` +
         (this.hasVol ? `<span>${this.opts.volLabel || '成交量'} <b>${(vNa || !x.v) && this.period === 1 ? '–' : fmtVol(x.v, this.opts.volUnit)}</b>${this.opts.volNote && this.period === 1 && !vNa ? this.opts.volNote(this.raw, i, !!lv) : ''}</span>` : '') +
         (this.rmarks && this.rmarks.has(i) ? `<span class="tag" title="證交所電子書上傳日">財報 ${this.rmarks.get(i)}</span>` : '');
-      this.hoverLabels(i);
+      this.hoverLabels(i, lazy);
       const mc = MA_COLORS();
       this.el.ma.innerHTML = MA_ALL.map((n, j) => {
         const v = this.kma[n][i], pv = i > 0 ? this.kma[n][i - 1] : null;
@@ -333,7 +350,7 @@
           (g == null ? '' : ` <span class="${g < 0 ? 'down' : 'up'}">${g < 0 ? '低於' : '高於'} ${Math.abs(g * 100).toFixed(1)}%</span>`) + '</label>';
       })() : '');
     }
-    hoverLabels(i){
+    hoverLabels(i, lazy){
       const x = this.kb[i]; if(!x) return;
       const col = css(x.c >= (i > 0 ? this.kb[i - 1].c : x.o) ? '--up' : '--down');
       const ml = (y, text) => ({silent: true, symbol: 'none', animation: false, data: [{yAxis: y,
@@ -343,7 +360,7 @@
       const vt = this.opts.volUnit ? Math.round(x.v).toLocaleString() : fmtVol(x.v).replace(' ', '');
       const s = [{id: 'hvP', markLine: ml(x.c, String(x.c))}];
       if(this.hasVol) s.push({id: 'hvV', markLine: x.v ? ml(x.v, vt) : {data: []}});
-      this.chart.setOption({series: s});
+      this.chart.setOption({series: s}, {lazyUpdate: !!lazy});
     }
     vpSeries(){
       return {id: 'vp', type: 'custom', name: '成交量分布', silent: true, z: 1, clip: true, encode: {x: 0, y: [1, 2]}, data: [],
@@ -357,6 +374,7 @@
     }
     vpRefresh(){
       const kb = this.kb; if(!kb.length) return;
+      this.vpAt = Date.now();
       const z = this.chart.getOption().dataZoom[0], n = kb.length;
       const i0 = Math.floor(z.start / 100 * (n - 1)), i1 = Math.ceil(z.end / 100 * (n - 1));
       const p = this.hasVol && this.el.vp.checked ? profile(kb, i0, i1) : null;

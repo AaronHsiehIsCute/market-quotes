@@ -11,12 +11,12 @@ import shutil
 import time
 from pathlib import Path
 
-from . import ailine, calc, cheap, checkup, chips, db, flowcast, rules, volpace, watch
+from . import ailine, calc, cheap, checkup, chips, db, flowcast, rules, volpace, watch, world
 
 ROOT = db.ROOT
 OUT = Path(os.environ.get("STOCKPE_SITE") or Path.home() / "stockpe_site")
 PAGES = {"index.html": "cheap.html", "cheap.html": "cheap.html", "screen.html": "cheap.html",      # 舊網址：選股頁的「自訂條件」
-         "stock.html": "stock.html", "backtest.html": "backtest.html", "chips.html": "chips.html",
+         "stock.html": "stock.html", "backtest.html": "backtest.html", "chips.html": "chips.html", "world.html": "world.html",
          "privacy.html": "privacy.html"}
 
 
@@ -88,6 +88,9 @@ def run(con, out=None, log=print, pages_only=False, ai_only=False):
     a = ailine.compute(con)
     if a:
         n += _dump(data / "ailine.json", a)
+    r = world.compute(con)
+    if r:
+        n += _dump(data / "world.json", r)
     r = chips.rotation(con)
     if r:
         n += _dump(data / "rotation.json", r)

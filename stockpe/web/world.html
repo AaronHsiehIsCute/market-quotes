@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>國際行情｜即時本益比系統</title>
+<link rel="stylesheet" href="/common.css">
+<script>try{var t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/echarts/5.5.0/echarts.min.js"></script>
+<style>
+main{max-width:var(--shell);padding:0 0 40px} .grid{padding:8px}
+#lst{padding:0} #lst td{height:44px} #lst th:first-child,#lst td:first-child{padding-left:16px} #lst th:last-child,#lst td:last-child{padding-right:16px}
+#lst tr.on{background:var(--sel)!important;box-shadow:inset 3px 0 var(--accent)}
+#lst tr.grp td{height:28px;background:var(--bg);color:var(--ink2);font:600 var(--s1) var(--f-ui)}
+#lst .nm{display:block} #lst .nm+span{font:var(--s1) var(--f-ui);color:var(--muted)} #lst td b{font-weight:600;font-size:var(--s3)}
+.cb{display:inline-block;width:96px;height:6px;border-radius:3px;background:var(--row);vertical-align:middle;overflow:hidden} .cb i{display:block;height:100%;border-radius:3px;background:var(--accent)} .cb.neg i{background:var(--muted)}
+#cHd{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;padding:0;border:0;margin-bottom:8px}
+#ch{height:clamp(320px,44vh,520px)}
+.imp{display:grid;grid-template-columns:auto 1fr auto;gap:7px 12px;align-items:center} .imp .n{text-align:right}
+.imp div{position:relative;height:10px} .imp div::before{content:"";position:absolute;left:50%;top:-4px;bottom:-4px;width:1px;background:var(--line)} .imp i{position:absolute;top:0;height:10px;border-radius:2px}
+@media (max-width:900px){.grid{padding:8px 0} #lst .d20{display:none} .cb{width:64px} #ch{height:300px}}
+</style>
+</head>
+<body>
+<main>
+  <div class="grid">
+    <div class="card c5 tablewrap" id="lst"><div class="loading"><div class="spinner"></div></div></div>
+    <div class="c7">
+      <div class="card"><div class="hd" id="cHd"></div><div class="ctl"><span class="seg" id="rng"><button data-v="63">3 個月</button><button data-v="250" class="on">1 年</button><button data-v="750">3 年</button></span></div>
+        <div id="ch"></div><p class="note" id="cNote"></p></div>
+      <div class="card" id="imp"><div class="ctl"><h3>這些行情把 AI 合理價推高、拉低多少點</h3><span class="sp"></span><span class="seg" id="ds"><button data-v="d5">近 5 日</button><button data-v="d20" class="on">近 20 日</button><button data-v="d60">近 60 日</button></span></div><div id="impB"></div></div>
+    </div>
+  </div>
+</main>
+<script src="/common.js"></script>
+<script>
+renderHeader('/world');
+const GROUPS = [['us', '美股：台股開盤前就知道的'], ['asia', '亞股：和台股同時交易'], ['macro', '恐慌指數、匯率、利率、油價']];
+let D = null, W = {}, tsmc = null, sel = null, days = 250, chart = null, A = null, imp = 'd20';
+const today = () => +new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');      // 台北日期
+const md = d => `${+String(d).slice(4, 6)}/${+String(d).slice(6)}`;
+const fmt = (r, v) => v == null ? '–' : v.toLocaleString(undefined, {minimumFractionDigits: v >= 10000 ? 0 : r.dp || 2, maximumFractionDigits: v >= 10000 ? 0 : r.dp || 2});
+const chgTxt = (r, c, p) => r.rate ? `${c - p >= 0 ? '+' : ''}${(c - p).toFixed(2)} 點` : spc(c / p - 1, 2);
+// 把盤中價接到每日收盤後面：亞股同一天以資料庫的正式收盤為準，其餘以行情來源為準
+function now(r){
+  const n = r.d.length - 1, w = W[r.sym], use = w && (w.d > r.d[n] || (w.d === r.d[n] && r.group !== 'asia'));
+  const d = r.d.slice(), c = r.c.slice();
+  if(use){ if(w.d > d[n]){ d.push(w.d); c.push(w.c); } else c[n] = w.c; }
+  const m = c.length - 1, prev = use && w.y ? w.y : c[m - 1];
+  return {d, c, px: c[m], prev, day: d[m], when: use && (w.on || (r.group !== 'asia' && w.d === today())) ? `盤中 ${w.t}` : `${md(d[m])} 收盤`, chg: r.rate ? c[m] - prev : c[m] / prev - 1, d20: c.length > 20 ? (r.rate ? c[m] - c[m - 20] : c[m] / c[m - 20] - 1) : null};
+}
+function list(){
+  const row = r => { const x = now(r), k = Math.abs(r.corr || 0);
+    return `<tr class="click${r.sym === sel ? ' on' : ''}" data-s="${esc(r.sym)}"><td class="l"><span class="nm">${esc(r.name)}</span><span>${x.when}</span></td><td><b>${fmt(r, x.px)}</b></td>
+      <td class="${upDn(x.chg)}">${chgTxt(r, x.px, x.prev)}</td><td class="d20 ${upDn(x.d20)}">${x.d20 == null ? '–' : r.rate ? `${x.d20 > 0 ? '+' : ''}${x.d20.toFixed(2)} 點` : spc(x.d20)}</td>
+      <td><span class="cb${r.corr < 0 ? ' neg' : ''}" title="${r.corr == null ? '' : `近一年相關係數 ${r.corr}`}"><i style="width:${(k * 100).toFixed(0)}%"></i></span></td></tr>`; };
+  $('#lst').innerHTML = `<table><thead><tr><th class="l">名稱</th><th>最新</th><th>漲跌</th><th class="d20">近 20 日</th><th title="近一年每天的漲跌和加權指數有多同步，越長越有關係；灰色是反向">和台股連動</th></tr></thead><tbody>` +
+    GROUPS.map(([g, t]) => { const a = D.rows.filter(r => r.group === g); return a.length ? `<tr class="grp"><td colspan="5" class="l">${t}</td></tr>` + a.map(row).join('') : ''; }).join('') + '</tbody></table>';
+}
+function detail(){
+  const r = D.rows.find(x => x.sym === sel), x = now(r), T = D.tw;
+  $('#cHd').innerHTML = `<div><div class="t"><h2>${esc(r.name)}</h2><span class="mut">${x.when}</span></div><div class="px ${upDn(x.chg)}"><b>${fmt(r, x.px)}</b><span>${r.rate ? '' : `${x.px - x.prev > 0 ? '+' : ''}${(x.px - x.prev).toFixed(r.dp || 2)}　`}${chgTxt(r, x.px, x.prev)}</span></div></div>`;
+  let s = '';
+  if(r.sym === 'TSM'){
+    const fx = D.rows.find(y => y.sym === 'TWD=X'), t = tsmc || (D.tsmc && D.tsmc.c);
+    if(fx && t){ const v = x.px * now(fx).px / 5, g = v / t - 1; s = `換算台股 <b>${Math.round(v).toLocaleString()}</b> 元（1 單位 ADR＝5 股），比台積電 ${t.toLocaleString()} 元${g >= 0 ? '高' : '低'} ${Math.abs(g * 100).toFixed(1)}%。`; }
+  }
+  if(r.same != null && Math.abs(r.corr) >= 0.3){ const k = r.corr > 0 ? r.same : 1 - r.same;
+    s += `近一年，${esc(r.name)}漲跌和台股${r.group === 'us' || r.group === 'macro' ? '下一個交易日' : '同一天'}${r.corr > 0 ? '同方向' : '反方向'}的比例是 <b>${Math.round(k * 100)}%</b>。`; }
+  else if(r.corr != null) s += `近一年和台股每天的漲跌沒有明顯關係。`;
+  $('#cNote').innerHTML = s;
+  // 走勢：和加權指數放在同一個起點比較
+  const from = x.d[Math.max(0, x.d.length - days)], base = Math.max(from, T.d[0]), ds = [...new Set([...x.d, ...T.d])].filter(d => d >= base).sort((a, b) => a - b);
+  const line = (d, c) => { const m = new Map(d.map((v, i) => [v, c[i]])); let b = null, last = null; return ds.map(v => { if(m.has(v)) last = m.get(v); if(last == null) return null; if(b == null) b = last; return {value: r.rate && c === x.c ? last : +((last / b - 1) * 100).toFixed(2), raw: last}; }); };
+  const L = MKT.raw.TWII, tw = L ? line(L.d, L.c) : line(T.d, T.c), muted = css('--muted'), ln = css('--line'), acc = css('--accent'), ink2 = css('--ink2');
+  chart = chart || echarts.init($('#ch'));
+  const ax = {type: 'value', scale: true, axisLabel: {color: muted, formatter: v => v + '%'}, splitLine: {lineStyle: {color: ln}}};
+  chart.setOption({animation: false, textStyle: {fontFamily: numFont()}, grid: {left: 48, right: r.rate ? 48 : 12, top: 32, bottom: 26},
+    legend: {top: 0, left: 0, textStyle: {color: ink2}, icon: 'roundRect', itemHeight: 3, itemWidth: 16},
+    tooltip: {trigger: 'axis', backgroundColor: css('--surface'), borderColor: ln, textStyle: {color: css('--ink'), fontSize: 12.5},
+      formatter: ps => `<b>${ps[0].axisValue}</b>` + ps.filter(p => p.data).map(p => `<br>${p.marker}${p.seriesName} <b>${p.data.raw.toLocaleString()}</b>${p.data.value === p.data.raw ? '' : `（${p.data.value > 0 ? '+' : ''}${p.data.value.toFixed(1)}%）`}`).join('')},
+    xAxis: {type: 'category', data: ds.map(dstr), axisLine: {lineStyle: {color: ln}}, axisTick: {show: false}, axisLabel: {color: muted, formatter: v => v.slice(0, 7), hideOverlap: true}},
+    yAxis: r.rate ? [{...ax}, {...ax, splitLine: {show: false}}] : ax,
+    series: [{type: 'line', name: '加權指數', data: tw, symbol: 'none', lineStyle: {width: 1.6, color: muted}, itemStyle: {color: muted}},
+      {type: 'line', name: r.name, data: line(x.d, x.c), symbol: 'none', yAxisIndex: r.rate ? 1 : 0, lineStyle: {width: 2, color: acc}, itemStyle: {color: acc}}]}, true);
+}
+function impact(){
+  const c = A && A.contrib && A.contrib[imp]; $('#imp').classList.toggle('hide', !c); if(!c) return;
+  const it = c.items.slice().sort((a, b) => b[1] - a[1]).filter(x => x[1]), m = Math.max(...it.map(x => Math.abs(x[1])), 1), f = v => (v > 0 ? '+' : '') + Math.round(v).toLocaleString();
+  $('#impB').innerHTML = `<div class="imp">${it.map(([n, v]) => `<span>${esc(n)}</span><div><i style="${v > 0 ? 'left:50%' : 'right:50%'};width:${(Math.abs(v) / m * 50).toFixed(1)}%;background:var(${v > 0 ? '--up' : '--down'})"></i></div><span class="n ${upDn(v)}">${f(v)}</span>`).join('')}</div>
+    <p class="note">合計 <b>${f(c.fair_chg)}</b> 點${c.actual_chg == null ? '' : `，加權指數同期 <b>${f(c.actual_chg)}</b> 點`}。</p>`;
+}
+function pick(s){ sel = s; try { sessionStorage.setItem('world', s); } catch(e) {} list(); detail(); }
+$('#lst').addEventListener('click', e => { const t = e.target.closest('tr[data-s]'); if(t){ pick(t.dataset.s); if(innerWidth <= 1100) $('#cHd').scrollIntoView({behavior: 'smooth'}); } });
+addEventListener('keydown', e => {
+  if(!D || !/Arrow(Up|Down)/.test(e.key) || e.ctrlKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || innerWidth <= 1100) return;
+  const o = [...$('#lst').querySelectorAll('tr[data-s]')].map(t => t.dataset.s), j = o.indexOf(sel) + (e.key === 'ArrowDown' ? 1 : -1); e.preventDefault(); if(o[j]) pick(o[j]);
+});
+seg('#rng', v => { days = +v; if(D) detail(); });
+$('#ds').addEventListener('click', e => { const b = e.target.closest('button'); if(!b) return; imp = b.dataset.v; $('#ds').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); impact(); });
+onTheme(() => { if(D) detail(); });
+new ResizeObserver(() => chart && chart.resize()).observe($('#ch'));
+(async () => {
+  const get = u => fetch(u).then(r => r.ok ? r.json() : null).catch(() => null);
+  [D, A] = await Promise.all([get('/api/world'), get('/api/ailine'), mktLoad()]);
+  if(!D){ $('#lst').innerHTML = '<p class="mut" style="padding:24px">國際行情暫時載入不到，請重新整理。</p>'; return; }
+  let s = null; try { s = sessionStorage.getItem('world'); } catch(e) {}
+  pick(D.rows.some(r => r.sym === s) ? s : '^SOX'); impact();
+  let key = '';
+  livePoll(() => ['WORLD', '2330'], j => {
+    if(j.q['2330']) tsmc = j.q['2330'].c;
+    if(j.q.WORLD) W = j.q.WORLD;
+    const k = JSON.stringify([W, sel === 'TSM' && tsmc]); if(k === key) return; key = k; list(); detail();
+  }, 15, true);
+})();
+</script>
+</body>
+</html>

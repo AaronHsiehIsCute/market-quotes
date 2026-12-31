@@ -1,12 +1,12 @@
-"""盤中即時報價：證交所即時行情（mis）每 60 秒抓一次，只放在記憶體、不寫資料庫。
+"""盤中即時報價（本機版；雲端版是 cloud/functions/api/live.js，來源、格式相同）。只放記憶體，不寫資料庫。
 
-- 只抓畫面上會看到的：成長估值入選股、自選股、加權／櫃買指數，加上最近 10 分鐘內有人開過的個股。
-  一次請求最多 100 檔，每分鐘約 1–3 次請求；不抓全市場（請求太多會被證交所暫時封鎖）。
-- 資料庫是雲端硬碟上的單一檔案，盤中每分鐘寫入會一直觸發同步、也可能和另一台的排程更新衝突，
-  所以正式收盤價仍由 update／daily_update.ps1 寫入；頁面只在資料庫還沒有當天資料時疊上即時價。
-- 盤中某一刻沒有成交（z 為「-」）時，沿用上一次的成交價；第一次就沒有時用最佳買價（再不行用賣價、開盤價）。
+- 來源（2026/12/31 實測後改）：先問鉅亨網行情，抓不到或缺的個股再問證交所即時行情（mis）。
+  mis 同一組代號會重複回同一份 30–60 秒前的資料；鉅亨網大約每 5 秒有新值（櫃買指數每分鐘），一次可問 120 檔。
+  兩邊都有好幾台主機、偶爾會回比較舊的值，所以每檔只接受時間不早於手上那筆的（_put）。
+- 有頁面在問才抓：同一檔 TTL 秒內不重抓。頁面盤中每 5 秒問一次（web/common.js 的 livePoll）。
+- 資料庫是雲端硬碟上的單一檔案，盤中寫入會一直觸發同步，所以正式收盤價仍由 update／prices 寫入；
+  頁面只在資料庫還沒有當天資料時疊上即時價。
 """
-import json
 import threading
 import time
 from datetime import datetime, timezone
@@ -15,29 +15,23 @@ import requests
 
 from . import db, fetch
 
-URL = "https://mis.twse.com.tw/stock/api/getStockInfo.jsp"
-EVERY = 60                    # 秒
+CNYES = "https://ws.api.cnyes.com/ws/api/v1/quote/quotes/"
+QUOTES = "https://raw.githubusercontent.com/AaronHsiehIsCute/market-quotes/main/quotes.json"
+MIS = "https://mis.twse.com.tw/stock/api/getStockInfo.jsp"
 OPEN, CLOSE = 900, 1335       # 13:30 收盤，多抓到 13:35 拿最後一筆
-RECENT = 600                  # 個股頁開過的個股，之後 10 分鐘內都會一起更新
-INDEX = {"TWII": "tse_t00.tw", "TWOII": "otc_o00.tw"}
-STATIS = "https://mis.twse.com.tw/stock/api/getChartOhlcStatis.jsp"
-VOL_EVERY = 300               # 大盤累積成交金額 5 分鐘抓一次（估全日量用，不用更密）；13:25 後跟著報價抓，拿到收盤總量
+TTL, TTL_CLOSED = 4.5, 240    # 秒
+INDEX = {"TWII": ("TWS:TSE01:INDEX", "tse_t00.tw"), "TWOII": ("TWS:OTC01:INDEX", "otc_o00.tw")}
+# 國際行情頁：[鉅亨代號, 換成當地交易日的時差（小時，自 UTC）]
+WORLD = {"^SOX": ("GI:SOX:INDEX", -4), "^IXIC": ("GI:IXIC:INDEX", -4), "^GSPC": ("GI:INX:INDEX", -4), "TSM": ("USS:TSM:STOCK", -4),
+         "^N225": ("GI:NKY:INDEX", 9), "^KS11": ("GI:KOSPI:INDEX", 9), "TWD=X": ("FX:USDTWD:FOREX", 8), "DX-Y.NYB": ("GI:DXY:INDEX", -4)}
 
 _s = requests.Session()
 _s.headers["User-Agent"] = "Mozilla/5.0"
-_lock = threading.Lock()
-_quotes = {}                  # code -> {d, t, c, o, h, l, v, y}
-_seen = {}                    # code -> 最後一次被要求的時間
+_quotes = {}                  # code -> {d, s, t, c, o, h, l, v, y}；s = HHMMSS
+_at = {}                      # code -> 上次問的時間
 _market = {}                  # code -> 'sii' / 'otc'
-_tried = {}                   # code -> 最後一次補抓的日期（收盤後同一檔一天只補抓一次）
 _flock = threading.Lock()     # 同時間只有一個抓取
-_state = {"error": None}
-_started = False
-
-
-def _now():
-    n = datetime.now()
-    return n, n.weekday() < 5 and OPEN <= n.hour * 100 + n.minute <= CLOSE
+_world = {"at": 0, "v": {}}
 
 
 def _f(x):
@@ -52,124 +46,122 @@ def _first(s):
     return _f((s or "").split("_")[0])
 
 
-def _base_codes():
-    """固定追蹤：成長估值入選股＋自選股。"""
-    out = set()
-    f = db.DATA_DIR / "cheap_mq4.json"
-    try:
-        for r in json.loads(f.read_text(encoding="utf-8"))["rows"]:
-            if r.get("status") == "pass":
-                out.add(r["code"])
-    except (OSError, ValueError, KeyError):
-        pass
-    try:
-        out |= {x["code"] for x in json.loads((db.DATA_DIR / "watchlist.json").read_text(encoding="utf-8"))}
-    except (OSError, ValueError, KeyError, TypeError):
-        pass
-    return out
+def _put(code, q):
+    """時間比手上那筆早的不要（來源偶爾會回舊值）。09:00 前是試撮，不算。"""
+    old = _quotes.get(code)
+    if q["s"] >= 90000 and (not old or (q["d"], q["s"]) >= (old["d"], old["s"])):
+        _quotes[code] = q
 
 
-def _load_market():
-    if _market:
-        return
-    con = db.connect()
-    try:
-        _market.update(dict(con.execute("SELECT code, market FROM stocks")))
-    finally:
-        con.close()
+def _ask(symbols, timeout=5):
+    r = _s.get(CNYES + ",".join(symbols), timeout=timeout)
+    return [x for x in r.json().get("data") or [] if isinstance(x, dict) and _f(x.get("6")) and x.get("200007")]
 
 
-def _key(code):
-    if code in INDEX:
-        return INDEX[code]
-    m = _market.get(code)
-    return None if m is None else f"{'otc' if m == 'otc' else 'tse'}_{code}.tw"
-
-
-_vol = {}                     # 加權指數今天的 {d, at, v: 累積成交金額（億元）, vt: 抓到的時刻 HHMMSS}
-
-
-def _fetch_vol():
-    """加權指數到目前為止的累積成交金額，寫進 _quotes。失敗沿用上一次的。mis 有頻率限制，和報價錯開 3 秒。"""
-    global _vol
-    n = datetime.now()
-    today, hm = n.year * 10000 + n.month * 100 + n.day, n.hour * 100 + n.minute
-    if _vol.get("d") == today and time.time() - _vol["at"] < (VOL_EVERY if hm < 1325 else EVERY - 5):
-        return
-    time.sleep(3)
-    try:
-        s = _s.get(STATIS, params={"ex": "tse", "ch": "t00.tw", "fqy": 1}, timeout=25).json()["staticObj"]
-        v = round(float(s["tz"]) / 1e8, 1)
-        if s["key"].endswith(str(today)) and v > 0:
-            _vol = {"d": today, "at": time.time(), "v": v, "vt": int(datetime.now().strftime("%H%M%S"))}
-    except (requests.RequestException, ValueError, KeyError, TypeError):
-        pass
-
-
-def _fetch(codes):
-    """抓一批報價寫進 _quotes。回傳成功筆數。"""
-    _load_market()
-    keys = {k: c for c in codes if (k := _key(c))}
-    ks, n = list(keys), 0
-    for i in range(0, len(ks), 100):              # 一次超過 100 檔會回傳空的
-        if i:
-            time.sleep(0.5)
-        try:
-            arr = _s.get(URL, params={"ex_ch": "|".join(ks[i:i + 100]), "json": 1, "delay": 0},
-                         timeout=10).json().get("msgArray", [])
-        except (requests.RequestException, ValueError):
-            _state["error"] = "即時行情暫時抓不到"
+def _fetch_cnyes(codes):
+    key = {(INDEX[c][0] if c in INDEX else f"TWS:{c}:STOCK"): c for c in codes}
+    got = set()
+    for x in _ask(key):
+        code = key.get(x.get("0"))
+        if not code:
             continue
+        n, c = datetime.fromtimestamp(x["200007"]), float(x["6"])
+        q = {"d": int(n.strftime("%Y%m%d")), "s": int(n.strftime("%H%M%S")), "t": n.strftime("%H:%M"), "c": c,
+             "o": _f(x.get("19")) or c, "h": max(_f(x.get("12")) or c, c), "l": min(_f(x.get("13")) or c, c), "y": _f(x.get("21"))}
+        if code in INDEX:             # 指數：累積成交金額（億元）與它的時刻
+            v = _f(x.get("200067"))
+            q.update(v=round(v / 1e8, 1) if v else None, vt=q["s"] if v else None)
+        else:
+            q["v"] = int(_f(x.get("200013")) or 0)
+        _put(code, q)
+        got.add(code)
+    return got
+
+
+def _fetch_mis(codes):
+    """備援。沒有累積成交金額；某一刻沒有成交（z 為「-」）時沿用上一筆成交價，再不行用最佳買價、賣價、開盤價。"""
+    if not _market:
+        con = db.connect()
+        try:
+            _market.update(dict(con.execute("SELECT code, market FROM stocks")))
+        finally:
+            con.close()
+    ks = [INDEX[c][1] if c in INDEX else f"{'otc' if _market[c] == 'otc' else 'tse'}_{c}.tw" for c in codes if c in INDEX or c in _market]
+    for i in range(0, len(ks), 100):              # 一次超過 100 檔會回傳空的
+        arr = _s.get(MIS, params={"ex_ch": "|".join(ks[i:i + 100]), "json": 1, "delay": 0}, timeout=8).json().get("msgArray", [])
         for x in arr:
             code = {"t00": "TWII", "o00": "TWOII"}.get(x.get("c"), x.get("c"))
             try:
-                d = int(x["d"])
+                d, s = int(x["d"]), int(x["t"].replace(":", ""))
             except (KeyError, TypeError, ValueError):
                 continue
-            old = _quotes.get(code) if (_quotes.get(code) or {}).get("d") == d else None
-            c = _f(x.get("z")) or (old and old["c"]) or _first(x.get("b")) or _first(x.get("a")) or _f(x.get("o"))
+            old = _quotes.get(code) if (_quotes.get(code) or {}).get("d") == d else {}
+            c = _f(x.get("z")) or old.get("c") or _first(x.get("b")) or _first(x.get("a")) or _f(x.get("o"))
             if not c:
                 continue
-            o, h, lo = _f(x.get("o")) or c, _f(x.get("h")) or c, _f(x.get("l")) or c
-            _quotes[code] = {"d": d, "t": x.get("t", "")[:5], "c": c, "o": o, "h": max(h, c), "l": min(lo, c),
-                             "v": int(_f(x.get("v")) or 0), "y": _f(x.get("y"))}
+            q = {"d": d, "s": s, "t": x["t"][:5], "c": c, "o": _f(x.get("o")) or c, "h": max(_f(x.get("h")) or c, c),
+                 "l": min(_f(x.get("l")) or c, c), "y": _f(x.get("y")), "v": int(_f(x.get("v")) or 0)}
             if code in INDEX:
-                keep = code == "TWII" and _vol.get("d") == d
-                _quotes[code].update(v=_vol["v"] if keep else None, vt=_vol["vt"] if keep else None)
-            n += 1
-    if n:
-        _state["error"] = None
-    ix = _quotes.get("TWII")
-    if n and ix and "TWII" in codes:              # 報價抓得到才抓成交金額，免得被限制時還一直打
-        _fetch_vol()
-        if _vol.get("d") == ix["d"]:
-            ix.update(v=_vol["v"], vt=_vol["vt"])
-    return n
+                q.update(v=old.get("v"), vt=old.get("vt"))
+            _put(code, q)
 
 
-def _wanted(now):
-    with _lock:
-        recent = {c for c, t in _seen.items() if now - t < RECENT}
-    return _base_codes() | recent | set(INDEX)
-
-
-def _loop():
-    while True:
+def _refresh(codes, ttl):
+    """把超過 ttl 秒沒問的代號問一次。回傳錯誤訊息或 None。"""
+    with _flock:
+        now = time.time()
+        stale = [c for c in codes if now - _at.get(c, 0) >= ttl]
+        if not stale:
+            return None
+        got = set()
         try:
-            _, is_open = _now()
-            if is_open:
-                with _flock:
-                    _fetch(_wanted(time.time()))
-        except Exception as e:  # noqa: BLE001  背景執行緒不能死
-            print("live ERROR", repr(e), flush=True)
-        time.sleep(EVERY)
+            got = _fetch_cnyes(stale)
+        except (requests.RequestException, ValueError, AttributeError):
+            pass
+        miss = [c for c in stale if c not in got]
+        err = None
+        if miss:
+            try:
+                _fetch_mis(miss)
+            except (requests.RequestException, ValueError):
+                err = "即時行情暫時抓不到"
+        for c in stale:                           # 兩邊都沒有的（停牌、下市）一分鐘後再問
+            _at[c] = time.time() + (0 if c in got else 60 - ttl if ttl < 60 else 0)
+        return err
 
 
-def start():
-    global _started
-    if not _started:
-        _started = True
-        threading.Thread(target=_loop, daemon=True, name="live").start()
+def _world_now():
+    """國際行情頁：{代號: {d, s, t, c, y, on}}；d 為當地交易日，t 為台灣時間，on＝交易中。
+    VIX、殖利率、油價鉅亨沒有，用 GitHub 平日早上起每 30 分鐘存一次的行情（cloud/quotes）。"""
+    if time.time() - _world["at"] >= 12:
+        _world["at"] = time.time()
+        if time.time() - _world.get("qat", 0) >= 600:
+            _world["qat"] = time.time()
+            try:
+                j = _s.get(QUOTES, timeout=6).json()
+                n = datetime.fromisoformat(j["at"].replace("Z", "+00:00")).timestamp()
+                for sym, b in j["series"].items():
+                    if len(b) > 1 and (sym not in WORLD or sym not in _world["v"]):
+                        _world["v"][sym] = {"d": b[-1][0], "s": int(n), "t": datetime.fromtimestamp(n).strftime("%H:%M"),
+                                            "c": b[-1][1], "y": b[-2][1], "on": False}
+            except (requests.RequestException, ValueError, KeyError, TypeError):
+                pass
+        back = {v[0]: k for k, v in WORLD.items()}
+        try:
+            for x in _ask(back):
+                sym = back.get(x.get("0"))
+                if not sym:
+                    continue
+                ts = x["200007"]
+                old = _world["v"].get(sym)
+                if old and old["s"] > ts and old.get("src") == 1:
+                    continue
+                d = datetime.fromtimestamp(ts + WORLD[sym][1] * 3600, timezone.utc)
+                _world["v"][sym] = {"d": int(d.strftime("%Y%m%d")), "s": ts, "t": datetime.fromtimestamp(ts).strftime("%H:%M"),
+                                    "c": float(x["6"]), "y": _f(x.get("21")), "src": 1, "on": x.get("800041") == 2}
+        except (requests.RequestException, ValueError, AttributeError):
+            pass
+    return _world["v"]
 
 
 # ---- AI 合理價的即時輸入：國際行情（Yahoo）----
@@ -214,42 +206,43 @@ def _ai_inputs(today):
             except (requests.RequestException, ValueError):
                 pass
             time.sleep(0.5 * (k + 1))
+        at = datetime.now()
         try:
             got = {x[0]: _pick(j[x[0]]["timestamp"], j[x[0]]["close"], x[3], today, ailine.DAY_OFF.get(x[0], US_OFF if x[3] else 0))
                    for x in ser}
         except (TypeError, KeyError):
             got = {}
+        if not got or any(v[1] is None for v in got.values()):      # Yahoo 偶爾少一項（2026/12/31 布蘭特）：改用 GitHub 存的那份，和雲端版一樣
+            try:
+                j = _s.get(QUOTES, timeout=6).json()
+                at = datetime.fromisoformat(j["at"].replace("Z", "+00:00")).astimezone().replace(tzinfo=None)
+                got = {} if int(at.strftime("%Y%m%d")) != today or at.hour * 100 + at.minute < 530 else {
+                    x[0]: next((b for b in reversed(j["series"][x[0]]) if not x[3] or (b[0] < today and not ailine.is_weekend(b[0]))), (None, None)) for x in ser}
+            except (requests.RequestException, ValueError, KeyError, TypeError):
+                got = {}
         if not got or any(v[1] is None for v in got.values()):
             return _ai["v"] if _ai["v"] and _ai["v"]["d"] == today else None
         live = any(got[x[0]][0] == today for x in ser if not x[3])
-        _ai["v"] = {"d": today, "t": datetime.now().strftime("%H:%M"), "live": live,
+        _ai["v"] = {"d": today, "t": at.strftime("%H:%M"), "live": live,
                     "x": {k: v[1] for k, v in got.items()}}
         _ai["at"] = time.time()
         return _ai["v"]
 
 
 def get(codes):
-    """回傳要求的個股／指數的最新報價。盤中沒抓過的（剛打開的個股頁）會馬上補抓。"""
-    now = time.time()
-    want_ai = "AI" in codes
-    codes = [c for c in codes if c in INDEX or (len(c) == 4 and c.isdigit())][:120]
-    with _lock:
-        for c in codes:
-            _seen[c] = now
-    n, is_open = _now()
-    today = n.year * 10000 + n.month * 100 + n.day
-    # 沒有今天報價的（剛打開的個股頁、伺服器收盤後才啟動）馬上補抓；每檔一天最多補抓一次，非交易日也不會一直打
-    miss = [c for c in codes if (_quotes.get(c) or {}).get("d") != today and _tried.get(c) != today]
-    if miss:
-        with _flock:
-            _fetch(miss)
-        for c in miss:
-            _tried[c] = today
-    q = {c: _quotes[c] for c in codes if (_quotes.get(c) or {}).get("d") == today}
-    if want_ai and n.weekday() < 5:
+    """回傳要求的代號的最新報價。codes 另可含 AI（合理價的國際行情輸入）、WORLD（國際行情頁）。"""
+    n = datetime.now()
+    today, hm = n.year * 10000 + n.month * 100 + n.day, n.hour * 100 + n.minute
+    is_open = n.weekday() < 5 and OPEN <= hm <= CLOSE
+    want = list(dict.fromkeys(c for c in codes if c in INDEX or (len(c) == 4 and c.isdigit())))[:120]
+    err = _refresh(want, TTL if is_open else TTL_CLOSED) if want else None
+    q = {c: _quotes[c] for c in want if (_quotes.get(c) or {}).get("d") == today}
+    px = max((x["s"] for x in q.values()), default=None)
+    if "AI" in codes and n.weekday() < 5:
         v = _ai_inputs(today)
         if v:
             q["AI"] = v
-    px = [x for k, x in q.items() if k != "AI"]
-    return {"open": is_open, "date": today if px else None, "time": max((x["t"] for x in px), default=None),
-            "error": _state["error"], "every": EVERY, "q": q}
+    if "WORLD" in codes:
+        q["WORLD"] = _world_now()
+    return {"open": is_open, "date": today if px else None, "time": f"{px // 10000:02d}:{px // 100 % 100:02d}" if px else None,
+            "error": err, "q": q}

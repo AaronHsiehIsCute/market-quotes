@@ -5,7 +5,7 @@ const $ = s => document.querySelector(s);
 const IS_STATIC = typeof STATIC !== 'undefined' && STATIC === true;
 function staticPath(p, q){
   let m;
-  if(['/api/cheap', '/api/track', '/api/watch', '/api/backtest', '/api/status', '/api/ailine', '/api/rotation', '/api/flowcast', '/api/checkup', '/api/names'].includes(p))
+  if(['/api/cheap', '/api/track', '/api/watch', '/api/backtest', '/api/status', '/api/ailine', '/api/world', '/api/rotation', '/api/flowcast', '/api/checkup', '/api/names'].includes(p))
     return '/data/' + p.slice(5) + '.json';
   if(p === '/api/screen') return `/data/screen_${q.get('mq') === '1' ? 1 : 4}.json`;
   if(p === '/api/chipsrank') return `/data/chipsrank_${['5', '20'].includes(q.get('days')) ? q.get('days') : 1}.json`;
@@ -148,7 +148,7 @@ async function loadStatus(){
   liveTag();
 }
 
-const NAV = [['/cheap', '選股'], ['/chips', '法人'], ['/stock', '個股']];   // 回測驗證不放選單：從選股頁「怎麼選出來的」連過去
+const NAV = [['/cheap', '選股'], ['/world', '國際'], ['/chips', '法人'], ['/stock', '個股']];   // 回測驗證不放選單：從選股頁「怎麼選出來的」連過去
 function renderHeader(active){
   const links = NAV.map(([h, t]) => `<a href="${h}" class="${h === active ? 'on' : ''}">${t}</a>`).join('');
   document.body.insertAdjacentHTML('afterbegin', `<header id="hdr">
@@ -317,42 +317,64 @@ function sortRows(rows, key, dir, textKeys = ['code', 'name', 'industry']){
   });
 }
 
-// ---- 盤中即時報價（/api/live；伺服器每 60 秒向證交所抓一次，只放記憶體）----
-// codes()：要追蹤的代號陣列（指數用 TWII／TWOII）；cb(res)：res = {open, time, q: {代號: {d, t, c, o, h, l, v, y}}}
-// 收盤後、非交易日改成 5 分鐘問一次；分頁在背景時不問。回傳的函式呼叫後立即重抓（例如換股票）。
-function livePoll(codes, cb){
-  let timer = 0;
-  async function tick(){
-    clearTimeout(timer);
-    let next = 60000;
-    if(!document.hidden){
-      try {
-        const cs = codes();
-        if(cs.length){
-          const r = await fetch('/api/live?codes=' + cs.join(','));
-          if(r.ok){ const j = await r.json(); liveTag(j); cb(j); if(!j.open) next = 300000; }
-        }
-      } catch(e) {}
-    }
-    timer = setTimeout(tick, next);
-  }
-  document.addEventListener('visibilitychange', () => { if(!document.hidden) tick(); });
-  tick();
-  return tick;
+// ---- 盤中即時報價（/api/live）----
+// 整頁只有一個輪詢：頁首、清單、個股圖要的代號合成一次請求，上一次回來才問下一次，不會互相搶。
+// codes()：要追蹤的代號陣列（指數用 TWII／TWOII）；cb(res)：res = {open, time, q: {代號: {d, s, t, c, o, h, l, v, y}}, ch: 有新值的代號 Set}
+// every：盤中幾秒更新一次。收盤後改 5 分鐘（always：不管台股開不開盤都照 every）；連不上時間隔加倍，最多 1 分鐘；分頁在背景時不問。
+// 時間比手上那筆早的報價不用。回傳的函式呼叫後立即重抓（例如換股票）。
+const HUB = {subs: [], q: {}, timer: 0, busy: false, again: false, fails: 0};
+function livePoll(codes, cb, every = 5, always = false){
+  const s = {codes, cb, every, always, due: 0};
+  HUB.subs.push(s); hubPlan(0);
+  return () => { s.due = 0; hubPlan(0); };
 }
+function hubPlan(ms){ clearTimeout(HUB.timer); HUB.timer = setTimeout(hubTick, ms); }
+async function hubTick(){
+  if(document.hidden) return;
+  if(HUB.busy){ HUB.again = true; return; }
+  const t0 = Date.now(), subs = HUB.subs.filter(s => s.due <= t0 + 400), list = subs.map(s => s.codes()), cs = [...new Set(list.flat())];
+  let j = null;
+  if(cs.length){
+    HUB.busy = true; HUB.again = false;
+    try {
+      const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 15000);
+      const r = await fetch('/api/live?codes=' + cs.join(','), {signal: ac.signal}); if(r.ok) j = await r.json();
+      clearTimeout(tm);
+    } catch(e) {}
+    HUB.busy = false; HUB.fails = j ? 0 : HUB.fails + 1;
+  }
+  // 收盤後每 5 分鐘；開盤前算好 09:00 剛過就問
+  const tp = new Date(t0 + 8 * 3600e3), toOpen = ((9 * 3600 + 5) - (tp.getUTCHours() * 3600 + tp.getUTCMinutes() * 60 + tp.getUTCSeconds())) * 1000;
+  const idle = toOpen > 0 && toOpen < 300e3 ? toOpen : 300e3;
+  if(j){
+    j.ch = new Set();
+    for(const [k, q] of Object.entries(j.q)){
+      const p = HUB.q[k];
+      if(q.s && p && (q.d < p.d || (q.d === p.d && q.s < p.s))) j.q[k] = p;
+      else { if(!q.s || !p || q.s !== p.s || q.c !== p.c || q.d !== p.d) j.ch.add(k); HUB.q[k] = q; }
+    }
+    liveTag(j);
+  }
+  subs.forEach((s, i) => {
+    s.due = t0 + (!j && cs.length ? Math.min(60, 5 * 2 ** HUB.fails) * 1000 : !j || j.open || s.always ? s.every * 1000 : idle);
+    if(j && list[i].length) try { s.cb(j); } catch(e) { console.error(e); }
+  });
+  if(HUB.subs.length) hubPlan(HUB.again ? 0 : Math.max(1000, Math.min(...HUB.subs.map(s => s.due)) - Date.now()));
+}
+document.addEventListener('visibilitychange', () => { if(!document.hidden){ HUB.subs.forEach(s => { s.due = 0; }); hubPlan(0); } });
 // 頁首狀態列：盤中顯示「盤中 HH:MM」，收盤後（資料庫還沒寫入今天）顯示「今日 HH:MM」
 let LIVE_TAG = null, LIVE_J = null, PRICE_DATE = 0, LIVE_OPEN = false;   // 狀態列重寫時（loadStatus）要把標籤接回去
 function liveTag(j){
-  if(j){ LIVE_J = j; LIVE_OPEN = !!j.open; } else j = LIVE_J;
+  if(j){ LIVE_OPEN = !!j.open; if(!j.time && LIVE_J) return; LIVE_J = j; } else j = LIVE_J;
   const st = $('#status'); if(!st || !j) return;
   let t = LIVE_TAG;
   if(!t){ t = LIVE_TAG = document.createElement('span'); t.id = 'liveTag'; t.className = 'tag'; t.style.marginLeft = '8px'; }
   if(!t.isConnected) st.appendChild(t);
   // 資料庫已經有今天的正式收盤時就不顯示（頁面也不會再疊即時價）
-  const n = Object.keys(j.q || {}).length;
-  t.classList.toggle('hide', !n || !(j.date > PRICE_DATE));
-  t.textContent = j.open ? `盤中 ${j.time}` : `今日 ${j.time}`;
-  t.title = j.open ? '盤中即時價（證交所即時行情，約每分鐘更新）。入選狀態仍以收盤價判斷' : '今天的最後成交價；正式收盤價會在每日更新後寫入';
+  const ix = HUB.q.TWII, tm = ix && ix.d === j.date ? String(ix.s).padStart(6, '0').replace(/(..)(..)(..)/, '$1:$2:$3') : j.time;
+  t.classList.toggle('hide', !j.time || !(j.date > PRICE_DATE));
+  t.textContent = j.open ? `盤中 ${tm}` : `今日 ${j.time}`;
+  t.title = j.open ? '盤中即時價，每 5 秒更新一次（櫃買指數約每分鐘有新值）。入選狀態仍以收盤價判斷' : '今天的最後成交價；正式收盤價會在每日更新後寫入';
 }
 // 把即時報價疊到日 K 資料最後：資料庫還沒有今天才加一根，之前加過的就更新。
 // raw = {d, o, h, l, c, v}；extra：要跟著延長一格（沿用最後一個值）的其他陣列
@@ -426,13 +448,15 @@ function mktLoad(){
 }
 function mktLive(){
   const ch = {};
-  for(const v of ['TWII', 'TWOII']) if(MKT.raw[v] && mergeLive(MKT.raw[v], MKT.live.q[v])) ch[v] = 1;
+  for(const v of ['TWII', 'TWOII']){ const R = MKT.raw[v], q = MKT.live.q[v];
+    if(R && q && R.liveS !== q.s && mergeLive(R, q)){ R.liveS = q.s; ch[v] = 1; } }
   // 收盤價先進資料庫、成交金額還沒公布時（顯示成 0），先用即時的累積成交金額
   for(const v of ['TWII', 'TWOII']){
     const R = MKT.raw[v], q = MKT.live.q[v], n = R ? R.d.length - 1 : -1;
     if(n >= 0 && q && q.d === R.d[n] && !R.v[n] && q.v > 0){ R.v[n] = q.v; ch[v] = 1; }
   }
-  if(aiLive()) ch.ai = ch.TWII = 1;
+  const was = MKT.aiNow && MKT.aiNow.fair + MKT.aiNow.t; if(aiLive() && MKT.aiNow.fair + MKT.aiNow.t !== was) ch.ai = ch.TWII = 1;
+  if(!Object.keys(ch).length) return;      // 沒有新的就什麼都不重畫
   mktStrip();
   MKT.subs.forEach(f => f(ch));
 }
@@ -455,6 +479,8 @@ function aiLive(){
                gap: close ? close / f[0] - 1 : null};
   return true;
 }
+// 最新的加權（盤中就是即時價）比 AI 合理價高或低多少
+const aiGap = L => { const c = MKT.raw.TWII.c; return c[c.length - 1] / L.fair - 1; };
 function mktStrip(){
   if(!$('#mk')) return;
   for(const [v, t] of [['TWII', '加權'], ['TWOII', '櫃買']]){
@@ -465,7 +491,7 @@ function mktStrip(){
   const R = MKT.raw.TWII; if(!R) return;
   const n = R.c.length - 1, L = MKT.aiNow || (MKT.ai && MKT.ai.latest);
   if(L){
-    const g = L.gap == null ? R.c[n] / L.fair - 1 : L.gap;
+    const g = aiGap(L);
     $('#mkAi').innerHTML = `AI 合理價 <span class="n">${Math.round(L.fair).toLocaleString()}</span><span class="i2">${g < 0 ? `加權低 <span class="n">${(-g * 100).toFixed(1)}%</span>` : '加權在上方'}</span>`;
     $('#mkAi').title = `${dstr(L.d)}${L.live ? ` ${L.t}` : L.provisional ? ' 暫定' : ''}；依國際股市、費半、利率、油價、美元、匯率、恐慌指數推出的大盤合理位置`;
   }
@@ -482,11 +508,11 @@ function indexCard(box, head){
   // AI 合理價（只有加權指數）：一行說明近 20 日合理價的變化由哪些國際因素造成
   function aiLine(A){
     if(!A){ aiNote.textContent = ''; return; }
-    const L = MKT.aiNow || A.latest, c = A.contrib.d20, f = v => (v > 0 ? '+' : '') + Math.round(v).toLocaleString();
+    const L = MKT.aiNow || A.latest, gap = aiGap(L), c = A.contrib.d20, f = v => (v > 0 ? '+' : '') + Math.round(v).toLocaleString();
     const top = c.items.filter(x => Math.abs(x[1]) >= Math.max(50, Math.abs(c.fair_chg) * 0.1))
       .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 4).map(x => `${x[0]} ${f(x[1])}`).join('、');
-    const g = L.gap == null ? '' : `，加權<b class="${L.gap < 0 ? 'down' : 'up'}">${L.gap < 0 ? '低於' : '高於'} ${Math.abs(L.gap * 100).toFixed(1)}%</b>`;
-    const tip = L.live ? '。盤中：美股、油價等用前一晚收盤，韓股、日股用即時價（本機約每分鐘、雲端版 08:00–14:30 每 30 分鐘重算，時間是抓價的時間）；14:40 後以收盤定案'
+    const g = `，加權<b class="${gap < 0 ? 'down' : 'up'}">${gap < 0 ? '低於' : '高於'} ${Math.abs(gap * 100).toFixed(1)}%</b>`;
+    const tip = L.live ? '。盤中：美股、油價等用前一晚收盤，韓股、日股用即時價（雲端版 08:00–14:30 每 30 分鐘重算，時間是抓價的時間）；14:40 後以收盤定案'
               : L.provisional ? '。暫定：美股用前一晚收盤，韓股、日股還沒收盤先用前一天的值，14:40 後更新' : '';
     const when = L.live ? ` ${L.open ? '盤中' : '即時'} ${L.t}` : L.provisional ? ' 暫定' : '';
     aiNote.innerHTML = `<span title="依國際股市、費半、利率、油價、美元、匯率、恐慌指數推出的大盤合理位置；2018 年後有預測力，更早期無效${tip}">` +
@@ -499,18 +525,21 @@ function indexCard(box, head){
     head.innerHTML = `<div class="t"><h2>${which === 'TWII' ? '加權指數' : '櫃買指數'}</h2><span class="seg"><button data-v="TWII" class="${which === 'TWII' ? 'on' : ''}">加權</button><button data-v="TWOII" class="${which === 'TWOII' ? 'on' : ''}">櫃買</button></span>
       <span class="mut">${live ? `${LIVE_OPEN ? '盤中' : '今日'} ${R.liveT}` : `收盤 ${dstr(R.d[n])}`}</span></div><div class="px ${upDn(d)}">${pxBlock(R.c[n], d, R.c[n - 1])}</div>`;
   }
-  let drawn = null;
+  let drawn = null, dirty = false;      // dirty：被個股蓋住時先不畫，切回來再一次補上
   async function show(v){
     if(v){ which = v; try { localStorage.setItem('idx', v); } catch(e) {} }
     await mktLoad();
     if(!MKT.raw[which]){ box.querySelector('.k-info').textContent = '尚無指數資料，執行一次 update 後就會出現'; return; }
-    if(drawn !== which){ drawn = which; kc.setData(MKT.raw[which]); }
+    if(drawn !== which){ drawn = which; kc.setData(MKT.raw[which]); } else if(dirty) kc.live();
+    dirty = false;
     top(); aiLine(which === 'TWII' ? MKT.ai : null);
   }
   MKT.subs.push(ch => {
     if(!drawn || !ch[which]) return;
+    if(!box.offsetParent) dirty = true;
     if(ch.ai && which === 'TWII'){ const A = MKT.ai; kc.aiMap = new Map(A.d.map((d, i) => [d, [A.fair[i], A.lo[i], A.hi[i]]])); }
-    kc.refresh(); top(); aiLine(which === 'TWII' ? MKT.ai : null);
+    if(dirty) return;
+    kc.live(); top(); aiLine(which === 'TWII' ? MKT.ai : null);
   });
   head.addEventListener('click', e => { const b = e.target.closest('[data-v]'); if(b) show(b.dataset.v); });
   return show;

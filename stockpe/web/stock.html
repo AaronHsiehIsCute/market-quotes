@@ -287,20 +287,27 @@ async function loadStock(code){
 }
 // 盤中即時價：資料庫還沒有今天時在最後加一天（推估 EPS 等沿用前一天），河流圖、K 線、上方數字一起更新
 const stockLive = livePoll(() => cur ? [cur.code] : [], j => {
-  const q = cur && j.q[cur.code]; if(!q || !mergeStock(cur, q)) return;
-  renderStock();
-  if(kc && kc.raw && kc.raw.key === cur.code){ kc.raw = kRaw(cur); kc.refresh(); }
+  const q = cur && j.q[cur.code]; if(!q || cur.liveS === q.s + '/' + q.c || !mergeStock(cur, q)) return;
+  const first = !cur.liveS; cur.liveS = q.s + '/' + q.c;
+  if(first) renderStock();                    // 第一筆：整頁疊上今天
+  else {                                      // 之後只換數字；河流圖等本益比變了 0.1 才重畫
+    const old = V && V.pe; V = peCalc(cur, years); renderPx(); renderSelf();
+    if((old == null ? '' : old.toFixed(1)) !== (V.pe == null ? '' : V.pe.toFixed(1))) renderVal();
+  }
+  if(kc && kc.raw && kc.raw.key === cur.code){ kc.raw = kRaw(cur); kc.live(); }
 });
 function renderStock(){
   if(!cur) return;
   $('#sName').textContent = cur.name; $('#sCode').textContent = cur.code;
   $('#sInd').textContent = `${cur.market === 'sii' ? '上市' : '上櫃'}・${cur.industry}`;
   if(!cur.dates.length){ $('#sPx').textContent = ''; $('#sSub').textContent = '尚無股價資料'; return; }
-  V = peCalc(cur, years);
+  V = peCalc(cur, years); renderPx();
+  renderSelf(); renderVal(); renderEarn(); renderTables();
+}
+function renderPx(){
   const diff = V.prev == null ? null : V.px - V.prev, d = V.D[V.n];
   $('#sPx').className = 'px ' + upDn(diff); $('#sPx').innerHTML = pxBlock(V.px, diff, V.prev);
   $('#sSub').textContent = cur.liveD === d ? `${LIVE_OPEN ? '盤中' : '今日'} ${cur.liveT}` : `收盤 ${dstr(d)}`;
-  renderSelf(); renderVal(); renderEarn(); renderTables();
 }
 // 抬頭的估值數字、提醒與加分訊號、其餘數字
 function renderSelf(){
