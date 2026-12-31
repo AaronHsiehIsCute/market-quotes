@@ -377,6 +377,18 @@ def update_chips(con, log=print, days=22, since=None, refill_dealer=False):
     log(f"  法人買賣超：新增 {n} 個交易日")
 
 
+def _mis_index_close():
+    """證交所即時行情的加權指數當天收盤 (日期, 收, 量=0, 開, 高, 低)；13:33 才有最後一筆，還沒有就回傳 None。"""
+    r = _request("GET", "https://mis.twse.com.tw/stock/api/getStockInfo.jsp", tries=3, params={"ex_ch": "tse_t00.tw", "json": 1, "delay": 0})
+    try:
+        x = r.json()["msgArray"][0]
+        if int(x["d"]) != today_int() or x["t"] < "13:33:00":
+            return None
+        return (int(x["d"]), float(x["z"]), 0, float(x["o"]), float(x["h"]), float(x["l"]))
+    except (AttributeError, KeyError, IndexError, TypeError, ValueError):
+        return None
+
+
 def update_index(con, log=print):
     """加權指數（Yahoo ^TWII），存在 price 表、代號 ^TWII，供大盤多空判斷。"""
     p1 = int(datetime(START_YEAR, 1, 1, tzinfo=timezone.utc).timestamp())
@@ -394,11 +406,17 @@ def update_index(con, log=print):
             for k, x in (("c", c), ("o", o), ("h", h), ("l", lo)):
                 p[k].append(round(x if x is not None else c, 2))
             p["v"].append(int(v or 0))
-        # 盤中 Yahoo 會給當天尚未收盤的即時價；收盤（13:33 有最後一筆）前不納入，避免年線判斷在盤中跳動
-        now = datetime.now()
-        if p["d"] and p["d"][-1] == today_int() and now.hour * 100 + now.minute < MIS_READY:
-            for k in p:
-                p[k].pop()
+        # Yahoo 的台股延遲約 20 分鐘（2026/12/31 實測：13:41 給的「收盤」是 13:21 的值，網站到 14:47 前都是錯的）。
+        # 它最後一筆早於 13:33 時，當天改用證交所即時行情的收盤；那邊也還沒有就先不納入
+        if p["d"] and p["d"][-1] == today_int():
+            last = datetime.fromtimestamp(res["meta"].get("regularMarketTime", 0) + off, timezone.utc)
+            if last.hour * 100 + last.minute < 1333:
+                for k in p:
+                    p[k].pop()
+                x = _mis_index_close()
+                if x:
+                    for k, v in zip(("d", "c", "v", "o", "h", "l"), x):
+                        p[k].append(v)
         # Yahoo 偶爾某天收盤是空值（2026/11/24 實測）：整串覆蓋會把之前存的那天蓋掉，所以和舊資料合併
         old = db.get_price(con, "^TWII")
         if old["d"]:
