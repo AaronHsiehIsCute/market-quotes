@@ -18,13 +18,17 @@ from . import db, flowmodel
 PATH = db.DATA_DIR / "flowcast.json"
 LOG = db.DATA_DIR / "flowcast_log.json"
 MODEL = db.DATA_DIR / "flowcast_model.npz"
-VER = 1                  # 特徵或模型改了就 +1（舊模型檔作廢重訓）
+VER = 2                  # 特徵或模型改了就 +1（舊模型檔作廢重訓）
 RETRAIN = 20
 NSTATE = 7
 H = 5                    # 往前猜幾個交易日
 TOPN = 10                # 名單長度（對答案也用這個數）
 BACKFILL = 12            # 第一次回推幾週
 MODES = ("total", "trust", "foreign")
+# 箭頭：迴歸會把猜的力道往中間縮（只有實際波動的四成），買超中的產業 87% 被畫到橫軸以下，實際只有 64%（2023–2026）。
+# 改用較多特徵，再把力道放大到「猜中象限的比例不比原本差」為止：產業 87%→75%、個股 82%→76%（實際 66%）。純投信本來就沒有偏，不改。
+STRETCH = {"ind": 1.2, "stk": 1.4}
+UNBIASED = ("total", "foreign")
 
 
 class Data:
@@ -167,6 +171,24 @@ def _ridge(X, y):
     return np.linalg.solve(Z.T @ Z + P, Z.T @ y) / s
 
 
+def _xind(D, t, mode):
+    """產業箭頭的特徵：_xreg＋全市場資金方向＋買超中、賣超中分開的斜率。"""
+    import numpy as np
+    X = _xreg(D.gN, D.gV, D.gR, t, mode)[:, 1:]
+    mk = [_back(D.gN[mode], t, k).sum() / max(_back(D.gV, t, k).sum(), 1) for k in (5, 20)]
+    r = (_back(D.gN[mode], t, 20) > 0)[:, None] * 1.0
+    return np.c_[X, np.tile(mk, (len(X), 1)), r, X[:, :4] * r]
+
+
+def _ridge_z(X, y):
+    """特徵尺度差很多時用：全部標準化，第一個數是截距。"""
+    import numpy as np
+    s, mu = np.maximum(X.std(0), 1e-9), X.mean(0)
+    Z = (X - mu) / s
+    w = np.linalg.solve(Z.T @ Z + len(X) * 1e-3 * np.eye(X.shape[1]), Z.T @ (y - y.mean())) / s
+    return np.r_[y.mean() - mu @ w, w]
+
+
 def _pos(cN, cV, t, g):
     """由「未來 5 日買賣超占成交量」g 推 5 日後在四象限的位置（未來成交量用近 20 日平均）。"""
     import numpy as np
@@ -204,21 +226,30 @@ def fit(D, t, since=64):
                 q = us[s] if tag == "stk" else slice(None)
                 X.append(_xreg(cN, cV, cR, s, m)[q])
                 y.append(np.clip(_fwd(cN[m], s) / np.maximum(_fwd(cV, s), 1), -.6, .6)[q])
-            out[f"{m}/{tag}"] = _ridge(np.vstack(X), np.concatenate(y))
+            y = np.concatenate(y)
+            out[f"{m}/{tag}"] = _ridge(np.vstack(X), y)
+            if m in UNBIASED:
+                X2 = [np.c_[x[:, 1:], xs[s]] for x, s in zip(X, sorted(weekly))] if tag == "stk" else [_xind(D, s, m) for s in sorted(weekly)]
+                out[f"{m}/{tag}+"] = _ridge_z(np.vstack(X2), y)
     return out
 
 
 def predict(D, W, t):
     """{mode: {u, held（近 20 日買超）, p（續買機率）, s（轉賣機率）, stk:(x,y), ind:(x,y)}}"""
+    import numpy as np
     u = _universe(D, t)
     X = _xcls(D, t, u)
     out = {}
     for m in MODES:
         w = {k[len(m) + 1:]: v for k, v in W.items() if k.startswith(m + "/")}
         q = flowmodel.predict(w, X)
+        R = _xreg(D.cN, D.cV, D.cR, t, m)
+        gs, gi = R @ w["stk"], _xreg(D.gN, D.gV, D.gR, t, m) @ w["ind"]
+        if m in UNBIASED:                            # 成交值前 600 檔以外的個股沒有名次特徵，沿用原本的
+            gs[u] = STRETCH["stk"] * (w["stk+"][0] + np.c_[R[u, 1:], X] @ w["stk+"][1:])
+            gi = STRETCH["ind"] * (w["ind+"][0] + _xind(D, t, m) @ w["ind+"][1:])
         out[m] = {"u": u, "held": _back(D.cN[m], t, 20)[u] > 0, "p": q[:, 0], "s": q[:, 1],
-                  "stk": _pos(D.cN[m], D.cV, t, _xreg(D.cN, D.cV, D.cR, t, m) @ w["stk"]),
-                  "ind": _pos(D.gN[m], D.gV, t, _xreg(D.gN, D.gV, D.gR, t, m) @ w["ind"])}
+                  "stk": _pos(D.cN[m], D.cV, t, gs), "ind": _pos(D.gN[m], D.gV, t, gi)}
     return out
 
 
@@ -304,7 +335,7 @@ def update(con, log=print):
     last = con.execute("SELECT MAX(date) FROM chips").fetchone()[0]
     rows = con.execute("SELECT COUNT(*) FROM chips WHERE date = ?", (last,)).fetchone()[0] if last else 0
     old = _load(PATH)
-    if not last or (old and old["d"] == last and old.get("rows") == rows):     # 筆數變了＝上市、上櫃分次進來
+    if not last or (old and old["d"] == last and old.get("rows") == rows and old.get("ver") == VER):     # 筆數變了＝上市、上櫃分次進來
         return old
     D = Data(con)
     t = D.n - 1
@@ -335,7 +366,7 @@ def update(con, log=print):
     r2 = lambda v: round(float(v) * 100, 2)
     val = _back(D.cA, t, 20)
     show = np.where(val > 0)[0]
-    res = {"d": d, "rows": rows, "h": H, "ind": {}, "stk": {}, "lists": {}, "weeks": []}
+    res = {"d": d, "rows": rows, "ver": VER, "h": H, "ind": {}, "stk": {}, "lists": {}, "weeks": []}
     for i, g in enumerate(D.groups):
         res["ind"][g] = {m: [r2(P[m]["ind"][0][i]), r2(P[m]["ind"][1][i])] for m in MODES}
     for j in show:
@@ -368,7 +399,7 @@ def evaluate(con, log=print, years=(2023, 2024, 2025, 2026)):
     for Y in years:
         ts = [t for t in range(60, D.n - H) if D.dates[t] // 10000 == Y][::H]
         W = fit(D, ts[0])
-        S = {m: {k: [] for k in ("buy", "stop", "base", "base2", "p", "y", "ix", "ix0", "iq", "iq0", "sx", "sx0", "sq", "sq0", "ie", "ie0", "se", "se0")} for m in MODES}
+        S = {m: {k: [] for k in ("buy", "stop", "base", "base2", "p", "y", "ix", "ix0", "iq", "iq0", "sx", "sx0", "sq", "sq0", "ie", "ie0", "se", "se0", "ib", "ib0", "sb", "sb0")} for m in MODES}
         for t in ts:
             P = predict(D, W, t)
             for m in MODES:
@@ -390,13 +421,16 @@ def evaluate(con, log=print, years=(2023, 2024, 2025, 2026)):
                     s[tag + "q0"].append((((x0 > 0) == (x1 > 0)) & ((y0 > 0) == (y1 > 0))).mean())
                     e = lambda a_, b_: np.median(np.hypot((a_ - x1), (b_ - y1)))
                     s[tag + "e"].append(e(xp, yp)); s[tag + "e0"].append(e(x0, y0))
+                    if (x0 > 0).any():               # 買超中的，5 日後落到橫軸以下的比例：預測、實際（檢查有沒有偏）
+                        s[tag + "b"].append((yp < 0)[x0 > 0].mean()); s[tag + "b0"].append((y1 < 0)[x0 > 0].mean())
         for m in MODES:
             s = {k: (np.concatenate(v) if k in "py" else float(np.mean(v))) for k, v in S[m].items()}
             cal = " ".join(f"{s['p'][k].mean():.2f}>{s['y'][k].mean():.2f}" for k in
                            ((s["p"] >= lo) & (s["p"] < lo + .2) for lo in (.2, .4, .6, .8)) if k.sum() > 30)
             log(f"{Y} {m:7s} 續買前{TOPN} {s['buy']:.0%}（全體 {s['base']:.0%}）｜轉賣前{TOPN} {s['stop']:.0%}（全體 {s['base2']:.0%}）｜機率校準 {cal}\n"
                 f"     產業箭頭：左右方向 {s['ix']:.0%}（對照 {s['ix0']:.0%}）象限 {s['iq']:.0%}（不動 {s['iq0']:.0%}）誤差 {s['ie']:.3f}（不動 {s['ie0']:.3f}）"
-                f"｜個股：方向 {s['sx']:.0%}（{s['sx0']:.0%}）象限 {s['sq']:.0%}（{s['sq0']:.0%}）誤差 {s['se']:.3f}（{s['se0']:.3f}）")
+                f"｜個股：方向 {s['sx']:.0%}（{s['sx0']:.0%}）象限 {s['sq']:.0%}（{s['sq0']:.0%}）誤差 {s['se']:.3f}（{s['se0']:.3f}）\n"
+                f"     買超中落到橫軸以下，預測／實際：產業 {s['ib']:.0%}／{s['ib0']:.0%}、個股 {s['sb']:.0%}／{s['sb0']:.0%}")
 
 
 if __name__ == "__main__":
