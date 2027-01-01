@@ -4,9 +4,14 @@
 - 地緣政治、戰爭、油價、AI 情緒等消息不直接讀新聞，而是透過油價、VIX、美債殖利率、美元、費半、那斯達克、
   韓股、日股反映出來；拆解各項對合理價的貢獻，就能看出近期哪些因素把合理價拉低多少。
 - 美股、匯率、油價用「台股收盤前已收盤」的前一個交易日；韓股、日股與台股同時段，用同一天。
+- 台灣景氣（燈號、出口等，國發會每月公布）用公布日隔天起才知道的值。
 - 每天的合理價只用到前一天為止的資料估計係數（walk-forward），沒有偷看未來。
 """
+import csv
+import io
+import re
 import time
+import zipfile
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
@@ -31,6 +36,20 @@ SERIES = [
 ]
 # 國際行情頁（pe/world.py）另外要的，不進 AI 合理價的模型
 EXTRA = [("TSM", "台積電 ADR", True, True, 1)]
+# 台灣景氣（2027/01 加入）：國發會「景氣指標及燈號」每月 27 日前後公布上個月的。(代號, zip 內的檔名, 欄名, 是否換成年增率, 係數方向)
+MACRO = [
+    ("NDC_LIGHT", "景氣指標與燈號", "景氣對策信號綜合分數", False, 1),
+    ("NDC_EXPORT", "景氣對策信號構成項目", "海關出口值", True, 1),
+    ("NDC_ORDER", "領先指標構成項目", "外銷訂單動向指數", False, 1),
+    ("NDC_M1B", "景氣對策信號構成項目", "貨幣總計數M1B", True, 1),
+    ("NDC_IP", "景氣對策信號構成項目", "工業生產指數", True, 1),
+    ("NDC_UNEMP", "落後指標構成項目", "失業率", False, -1),
+]
+MACRO_NAME = "台灣景氣"
+MACRO_DAY = 28    # 保守當成次月 28 日收盤後才知道（29 日起用）
+NDC_URL = ("https://ws.ndc.gov.tw/Download.ashx?u=LzAwMS9hZG1pbmlzdHJhdG9yLzEwL3JlbGZpbGUvNTc4MS82MzkyL2VhMjM1YmQ5LWQwNTIt"
+           "NGE2OS1hYmZjLWQ1Yzc4NWQzZDBlMi56aXA%3d&n=5pmv5rCj5oyH5qiZ5Y%2bK54eI6JmfLnppcA%3d%3d&icon=.zip")
+NDC_META = "https://data.gov.tw/api/v2/rest/dataset/6099"      # 上面的網址失效時，到這裡查新的
 KEY = "m:"   # price 表中的代號前綴
 # 期貨、匯率的日 K 以紐約／倫敦「當地午夜」標時間，夏令、冬令差一小時。一律用夏令時差換成日期，兩季都落在正確那天；
 # 用 Yahoo 回傳的目前時差會在冬天把夏令期間整段算早一天（2026/12/14 修）。週末的是週日晚盤的盤中殘值，不用。
@@ -70,8 +89,72 @@ def fetch_series(sym, start=START):
         return None
 
 
+def macro_due(t=None):
+    """現在應該已經公布到哪個月（yyyymm）：29 日起是上個月，之前是上上個月。"""
+    t = t or fetch.today_int()
+    m = t // 10000 * 12 + t // 100 % 100 - 1 - (1 if t % 100 > MACRO_DAY else 2)
+    return m // 12 * 100 + m % 12 + 1
+
+
+def fetch_macro():
+    """國發會景氣資料 {代號: {yyyymm: 值}}；抓不到回傳 None。"""
+    def num(x):
+        try:
+            return float(x.replace(",", ""))
+        except ValueError:
+            return None
+
+    def read(url):
+        r = fetch._request("GET", url, tries=2)
+        if r is None or r.status_code != 200 or r.content[:2] != b"PK":
+            return None
+        z = zipfile.ZipFile(io.BytesIO(r.content))
+        out = {}
+        for code, name, col, yoy, _ in MACRO:
+            rows = list(csv.reader(io.StringIO(z.read(name + ".csv").decode("utf-8-sig"))))
+            i = next(k for k, h in enumerate(rows[0]) if h.startswith(col))
+            v = {int(re.sub(r"\D", "", x[0])[:6]): num(x[i]) for x in rows[1:] if x and x[0].strip()}
+            v = {k: c for k, c in v.items() if c is not None}
+            out[code] = {k: round((c / v[k - 100] - 1) * 100, 3) for k, c in v.items() if v.get(k - 100)} if yoy else v
+        return out
+
+    try:
+        got = read(NDC_URL)
+        if got is None:
+            r = fetch._request("GET", NDC_META, tries=2)
+            m = re.search(r'https://ws\.ndc\.gov\.tw/Download\.ashx[^"\s]+', r.text.replace("\\/", "/").replace("&amp;", "&")) if r is not None else None
+            got = read(m.group()) if m else None
+        return got
+    except (KeyError, IndexError, StopIteration, ValueError, zipfile.BadZipFile):
+        return None
+
+
+def update_macro(con, log=print):
+    """補國發會景氣資料。日期記資料月份的 1 日；已經存過的月份不改，保留當初看到的數字（國發會會回頭修正）。"""
+    last = [(db.get_price(con, KEY + c)["d"] or [0])[-1] // 100 for c, *_ in MACRO]
+    t = fetch.today_int()
+    # 27 日下午起可能已經公布上個月的，先試；沒有公布不算失敗
+    want = macro_due(t + MACRO_DAY + 1 - t % 100 if t % 100 in (MACRO_DAY - 1, MACRO_DAY) else t)
+    if min(last) >= want:
+        return
+    got = fetch_macro()
+    for code, *_ in MACRO:
+        v = {k: c for k, c in ((got or {}).get(code) or {}).items() if k >= START // 100 - 200}
+        old = db.get_price(con, KEY + code)
+        v.update({d // 100: c for d, c in zip(old["d"], old["c"])})
+        ks = sorted(v)
+        if len(ks) > len(old["d"]):
+            db.put_price(con, KEY + code, {"d": [k * 100 + 1 for k in ks], "c": [v[k] for k in ks], "v": [0] * len(ks)})
+    last = min((db.get_price(con, KEY + c)["d"] or [0])[-1] // 100 for c, *_ in MACRO)
+    if last < macro_due(t):
+        log(f"  [警告] 國發會景氣資料只到 {last}，AI 合理價先沿用舊的，下次更新會重試")
+    else:
+        log(f"  國發會景氣資料到 {last}")
+
+
 def update(con, log=print):
     fail = []
+    update_macro(con, log)
     now = datetime.now()
     for sym, name, _, lag, _ in SERIES + EXTRA:
         p = fetch_series(sym)
@@ -113,10 +196,15 @@ def update(con, log=print):
 # （2018 後約 200 天 vs 現行約 510 天），使用者要的是較寬裕的參考線，所以不採用，維持現行參數。
 # 回測也顯示這條線只有單向有用：低於合理價時之後報酬明顯較好；高於合理價（尤其年線上）和整體差不多，不是看空訊號。
 # 加台積電 ADR、新興市場、恆生、日圓都沒幫助。
+# 2027/01 加入台灣景氣 6 項（MACRO，懲罰較重 RIDGE_MACRO）：2018–2026 偏離與之後 20／60 日報酬的相關 +0.20／+0.16 → +0.25／+0.24，
+# 低於合理價時 60 日上漲機率 81% → 84%，天數幾乎不變（546 → 537）；2009–2017 仍接近 0。換視窗、少任一項、晚公布都成立，
+# 把景氣資料的時間錯開（假資料）20 次都沒有這個效果。美國總經（信用利差、殖利率曲線、CPI、失業率、M2 等）沒幫助；
+# 台幣本來就在模型裡，拿掉會變差、加重也沒有更好。
 WINDOW = 1000     # 約 4 年
 MIN_OBS = 800
 STEP = 5          # 每 5 個交易日重估一次係數
 RIDGE = 0.01
+RIDGE_MACRO = 0.1
 _CACHE = {}
 
 
@@ -147,21 +235,30 @@ def _load(con):
         v = np.where(i >= 0, c[np.clip(i, 0, None)], np.nan)
         v[np.where(i >= 0, Dn - dn[np.clip(i, 0, None)], 99999) > 10] = np.nan
         X.append(np.log(v) if lg else v)
+    M = [db.get_price(con, KEY + c) for c, *_ in MACRO]
+    if all(p["d"] for p in M):       # 還沒抓過就先不用，只用國際行情
+        for p in M:
+            # 資料月份 → 公布日（次月 MACRO_DAY 日），嚴格晚於公布日才用；晚公布就沿用上一個月的
+            rel = np.array([(k // 12 * 100 + k % 12 + 1) * 100 + MACRO_DAY for k in (d // 10000 * 12 + d // 100 % 100 for d in p["d"])])
+            i = np.searchsorted(rel, D, side="left") - 1
+            X.append(np.where(i >= 0, np.array(p["c"], float)[np.clip(i, 0, None)], np.nan))
     return D, Y, np.column_stack(X)
 
 
-SIGNS = np.array([x[4] for x in SERIES[1:]])
+SIGNS = np.array([x[4] for x in SERIES[1:] + MACRO])
 
 
 def _fit(Z, y, n):
     """脊迴歸；方向不對的係數設為 0 後重估，直到全部符合（簡單的 active set）。"""
     free = np.ones(Z.shape[1], bool)
     b = np.zeros(Z.shape[1])
+    signs = SIGNS[:Z.shape[1]]
+    pen = np.where(np.arange(Z.shape[1]) < len(SERIES) - 1, RIDGE, RIDGE_MACRO) * n
     for _ in range(Z.shape[1]):
         Zf = Z[:, free]
-        bf = np.linalg.solve(Zf.T @ Zf + RIDGE * n * np.eye(Zf.shape[1]), Zf.T @ y)
+        bf = np.linalg.solve(Zf.T @ Zf + np.diag(pen[free]), Zf.T @ y)
         b = np.zeros(Z.shape[1]); b[free] = bf
-        bad = free & (SIGNS * b < 0)
+        bad = free & (signs * b < 0)
         if not bad.any():
             break
         free &= ~bad
@@ -199,6 +296,7 @@ def compute(con):
         fair[t] = ym + ((X[t] - mu) / s) @ b
         sd[t] = rs
     names = [x[1] for x in SERIES[1:]]
+    nm = len(names)          # 第 nm 欄起是台灣景氣，合成一項
     S_kr = db.get_price(con, KEY + "^KS11")["d"]
     last = int(np.where(~np.isnan(fair))[0][-1])
     mu, s, ym, b, rs = beta
@@ -210,8 +308,8 @@ def compute(con):
             j += 1
         parts = (X[last] - X[j]) / s * b          # 對數點
         base = np.exp(fair[j])
-        items = sorted(((names[k], round(float(base * (np.exp(parts[k]) - 1)))) for k in range(len(names))),
-                       key=lambda x: x[1])
+        ps = list(zip(names, parts[:nm])) + ([(MACRO_NAME, parts[nm:].sum())] if len(parts) > nm else [])
+        items = sorted(((k, round(float(base * (np.exp(v) - 1)))) for k, v in ps), key=lambda x: x[1])
         act = None if np.isnan(Y[last]) or np.isnan(Y[j]) else round(float(np.exp(Y[last]) - np.exp(Y[j])))
         return {"from": int(D[j]), "fair_chg": round(float(np.exp(fair[last]) - np.exp(fair[j]))), "actual_chg": act,
                 "items": items}
@@ -232,10 +330,10 @@ def compute(con):
                    "z": None if gap is None else round(gap / rs, 2)},
         "contrib": {"d5": contrib(5), "d20": contrib(20), "d60": contrib(60)},
         # 最新係數：頁面用盤中即時的國際行情（/api/live 的 AI）自己算今天的合理價，
-        # fair = exp(ym + Σ ((取對數?ln x:x) − mu) / s × b)，±1 標準差 = exp(fair ± rs)
+        # fair = exp(ym + Σ ((取對數?ln x:x) − mu) / s × b)，±1 標準差 = exp(fair ± rs)。台灣景氣盤中不會變，直接併進 ym
         "model": {"syms": [x[0] for x in SERIES[1:]], "lg": [bool(x[2]) for x in SERIES[1:]],
-                  "lag": [bool(x[3]) for x in SERIES[1:]], "mu": [float(v) for v in mu], "s": [float(v) for v in s],
-                  "b": [float(v) for v in b], "ym": float(ym), "rs": float(rs)},
+                  "lag": [bool(x[3]) for x in SERIES[1:]], "mu": [float(v) for v in mu[:nm]], "s": [float(v) for v in s[:nm]],
+                  "b": [float(v) for v in b[:nm]], "ym": float(ym + ((X[last, nm:] - mu[nm:]) / s[nm:]) @ b[nm:]), "rs": float(rs)},
     }
     _CACHE.clear()
     _CACHE[key] = out

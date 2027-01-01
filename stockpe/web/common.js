@@ -493,7 +493,7 @@ function mktStrip(){
   if(L){
     const g = aiGap(L);
     $('#mkAi').innerHTML = `AI 合理價 <span class="n">${Math.round(L.fair).toLocaleString()}</span><span class="i2">${g < 0 ? `加權低 <span class="n">${(-g * 100).toFixed(1)}%</span>` : '加權在上方'}</span>`;
-    $('#mkAi').title = `${dstr(L.d)}${L.live ? ` ${L.t}` : L.provisional ? ' 暫定' : ''}；依國際股市、費半、利率、油價、美元、匯率、恐慌指數推出的大盤合理位置`;
+    $('#mkAi').title = `${dstr(L.d)}${L.live ? ` ${L.t}` : L.provisional ? ' 暫定' : ''}；依國際股市、費半、利率、油價、美元、匯率、恐慌指數、台灣景氣推出的大盤合理位置`;
   }
   const lv = R.liveD === R.d[n], V = R.v[n] > 0 ? volInfo(R, n, lv) : null;
   $('#mkVol').innerHTML = V ? `量能 <span class="n">${Math.round(V.est || V.v).toLocaleString()} 億</span><span class="i2">${V.est ? V.pre + '全日，' : ''}月均 <span class="n">${Math.round(V.r * 100)}%</span>・${V.lab}</span>` : '';
@@ -515,7 +515,7 @@ function indexCard(box, head){
     const tip = L.live ? '。盤中：美股、油價等用前一晚收盤，韓股、日股用即時價（雲端版 08:00–14:30 每 30 分鐘重算，時間是抓價的時間）；14:40 後以收盤定案'
               : L.provisional ? '。暫定：美股用前一晚收盤，韓股、日股還沒收盤先用前一天的值，14:40 後更新' : '';
     const when = L.live ? ` ${L.open ? '盤中' : '即時'} ${L.t}` : L.provisional ? ' 暫定' : '';
-    aiNote.innerHTML = `<span title="依國際股市、費半、利率、油價、美元、匯率、恐慌指數推出的大盤合理位置；2018 年後有預測力，更早期無效${tip}">` +
+    aiNote.innerHTML = `<span title="依國際股市、費半、利率、油價、美元、匯率、恐慌指數、台灣景氣推出的大盤合理位置；2018 年後有預測力，更早期無效${tip}">` +
       `AI 合理價 <b>${Math.round(L.fair).toLocaleString()}</b>（${dstr(L.d)}${when}）${g}。` +
       `近 20 日合理價 <b>${f(c.fair_chg)}</b> 點${c.actual_chg == null ? '' : `、實際 <b>${f(c.actual_chg)}</b> 點`}${top ? '：' + top : ''}</span>`;
   }

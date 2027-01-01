@@ -106,6 +106,9 @@ def fresh(con, log):
         ("融資融券", one("SELECT MAX(date) FROM margin")), ("股利與分割核對", one("SELECT fetched_at FROM fetch_log WHERE key='events'")),
         ("AI 合理價的國際行情", (db.get_price(con, ailine.KEY + "^SOX")["d"] or [None])[-1]),
         ("法人動向預報", (flowcast.get() or {}).get("d"))) if ago(d) > STALE]
+    nd = min((db.get_price(con, ailine.KEY + c)["d"] or [0])[-1] // 100 for c, *_ in ailine.MACRO)
+    if nd < ailine.macro_due() and t.day not in (29, 30, 31):      # 公布日附近遇連假會晚幾天
+        bad.append(f"國發會景氣資料停在 {nd}")
     # 月營收：每月 10 日截止；季報：法定期限後一週。大多數公司（1,500 家）要到齊
     m = t.year * 12 + t.month - 1 - (1 if t.day >= 13 else 2)
     ym = m // 12 * 100 + m % 12 + 1
